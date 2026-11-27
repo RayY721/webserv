@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <unistd.h>
 #include <exception>
+#include "RequestParser.hpp"
 
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 {
@@ -76,14 +77,9 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			Client &client = cit->second;
 			try
 			{
-				if (fds[i].revents & POLLHUP || fds[i].revents & POLLERR)
-				{
-					clients.erase(cit);
-					continue;
-				}
-
 				if (fds[i].revents & POLLIN)
 				{
+					int errorStatus = 0;
 					char tmp[4096];
 					ssize_t n = recv(fds[i].fd, tmp, sizeof(tmp), 0);
 					if (n <= 0)
@@ -92,8 +88,22 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						continue;
 					}
 					client.readBuffer.append(tmp, n);
+					ParseStatus status = parseRequestHead(client.readBuffer, client.request, errorStatus);
+					if (status == ParseStatus::NeedMore)
+						std::cout << "Parse: NeedMore" << std::endl;
+					else if (status == ParseStatus::Done)
+						std::cout << "Parse: Done" << std::endl;
+					else if (status == ParseStatus::Error)
+						std::cout << "Parse: Error " << errorStatus << std::endl;
 					client.touch();
 				}
+
+				if ((fds[i].revents & (POLLHUP | POLLERR)) && !(fds[i].revents & (POLLIN | POLLOUT)))
+				{
+					clients.erase(cit);
+					continue;
+				}
+
 			}
 			catch (const std::exception &e)
 			{
