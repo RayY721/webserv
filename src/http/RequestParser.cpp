@@ -102,8 +102,9 @@ static bool hasEmptyName(const std::string& host)
 	return name.empty();
 }
 
-// The host of a full URL, with its port if there is one, as NGINX accepts it:
+// The characters of the host of a full URL, with its port if there is one, as NGINX accepts them:
 // a name ("a.b-c") or an address in brackets ("[::1]"), then maybe ':' and digits ("a:80").
+// An empty name or ".." is checked later, after the version (see parseRequestLine).
 static bool isUrlHost(const std::string& text)
 {
 	std::size_t i = 0;
@@ -123,8 +124,6 @@ static bool isUrlHost(const std::string& text)
 		while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i]))
 				|| text[i] == '.' || text[i] == '-'))
 			i++;
-		if (hasEmptyName(text) || text.substr(0, i).find("..") != std::string::npos)
-			return false;
 	}
 	if (i == text.size())
 		return true;
@@ -135,9 +134,9 @@ static bool isUrlHost(const std::string& text)
 
 // The target is a path ("/a?x=1"), or a full URL ("http://host/a?x=1"), which NGINX accepts too.
 // From a full URL only the part from the first '/' or '?' after the host is kept
-// ("/" if there is none, and "/?x=1" for "http://host?x=1").
+// ("/" if there is none, and "?x=1" for "http://host?x=1".
 // Returns false for anything else ("index.html", "*", "http://").
-static bool targetToPath(const std::string& target, std::string& path)
+static bool targetToPath(const std::string& target, std::string& path, std::string& host)
 {
 	if (target[0] == '/')
 	{
@@ -149,17 +148,77 @@ static bool targetToPath(const std::string& target, std::string& path)
 		return false;
 	if (!isScheme(target.substr(0, scheme)))
 		return false;
-	std::size_t host = scheme + 3;
+	std::size_t hostStart = scheme + 3;
 	// The host ends at the first '/' or '?' after it.
-	std::size_t end = target.find_first_of("/?", host);
-	if (!isUrlHost(target.substr(host, end - host)))
+	std::size_t end = target.find_first_of("/?", hostStart);
+	host = target.substr(hostStart, end - hostStart);
+	if (!isUrlHost(host))
 		return false;
 	if (end == std::string::npos)
 		path = "/";
-	else if (target[end] == '?')
-		path = "/" + target.substr(end);	// "http://a?x=1" -> "/?x=1"
 	else
-		path = target.substr(end);
+		path = target.substr(end);	// "http://a/b?x=1" -> "/b?x=1", "http://a?x=1" -> "?x=1"
+	return true;
+}
+
+// Decodes each %XX of the path ("/%61" -> "/a"), once. False for a bad escape ("%zz", "%4")
+// or for "%00", like NGINX.
+static bool decodePercent(const std::string& path, std::string& decoded)
+{
+	decoded.clear();
+	for (std::size_t i = 0; i < path.size(); i++)
+	{
+		if (path[i] != '%')
+		{
+			decoded += path[i];
+			continue;
+		}
+		if (i + 2 >= path.size()
+			|| !std::isxdigit(static_cast<unsigned char>(path[i + 1]))
+			|| !std::isxdigit(static_cast<unsigned char>(path[i + 2])))
+			return false;
+		char c = static_cast<char>(std::stoi(path.substr(i + 1, 2), nullptr, 16));
+		if (c == '\0')
+			return false;
+		decoded += c;
+		i += 2;
+	}
+	return true;
+}
+
+// Resolves "." and ".." and merges "//", like NGINX: "/a/./b/../c" -> "/a/c", "//a" -> "/a".
+// A path that ended in '/', "." or ".." keeps a '/' at the end ("/a/b/.." -> "/a/").
+// False if ".." goes above the root ("/../x").
+static bool resolveDots(const std::string& path, std::string& clean)
+{
+	std::vector<std::string> folders;
+	bool endsWithSlash = false;
+	std::size_t start = 1;	// path[0] is always '/'.
+	while (start <= path.size())
+	{
+		std::size_t slash = path.find('/', start);
+		if (slash == std::string::npos)
+			slash = path.size();
+		std::string part = path.substr(start, slash - start);
+		if (part == "..")
+		{
+			if (folders.empty())
+				return false;
+			folders.pop_back();
+		}
+		else if (part != "." && !part.empty())
+			folders.push_back(part);
+		if (slash == path.size())
+			endsWithSlash = part.empty() || part == "." || part == "..";
+		start = slash + 1;
+	}
+	clean = "/";
+	for (std::size_t i = 0; i < folders.size(); i++)
+	{
+		clean += folders[i];
+		if (i + 1 < folders.size() || endsWithSlash)
+			clean += "/";
+	}
 	return true;
 }
 
@@ -200,12 +259,15 @@ bool parseRequestLine(const std::string& line, Request& req)
 	if (!isMethodName(method))
 		return false;
 	std::string target;
-	if (!targetToPath(parts[1], target))
+	std::string host;	// Only for a full URL ("http://host/a").
+	if (!targetToPath(parts[1], target, host))
 		return false;
+	req.target = target;	// As the client sent it, '#' included, like NGINX's $request_uri.
 	// Everything from '#' on is for the browser, not the server: NGINX drops it.
 	target = target.substr(0, target.find('#'));
 	// HTTP/0.x is refused here (400). HTTP/2.0 and higher is well written: 505 comes later.
-	if (versionMajor(version) < 1)
+	int major = versionMajor(version);
+	if (major < 1)
 		return false;
 
 	req.method = toMethod(method);
@@ -222,6 +284,22 @@ bool parseRequestLine(const std::string& line, Request& req)
 	{
 		req.path = target.substr(0, question);
 		req.query = target.substr(question + 1);
+	}
+	if (req.path.empty())
+		req.path = "/";	// "http://a?x=1" has no path: it asks for "/".
+
+	// NGINX checks these only after the version, so with HTTP/2.0 the answer is 505, not 400:
+	// the name of the host of a full URL ("http://a..b/").
+	if (major == 1)
+	{
+		bool fullUrl = parts[1][0] != '/';
+		if (fullUrl && (hasEmptyName(host) || host.find("..") != std::string::npos))
+			return false;
+		std::string decoded;
+		if (!decodePercent(req.path, decoded))
+			return false;
+		if (!resolveDots(decoded, req.path))
+			return false;
 	}
 	return true;
 }
