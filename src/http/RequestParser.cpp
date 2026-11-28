@@ -232,13 +232,14 @@ static std::string toLower(std::string text)
 	return text;
 }
 
-// Removes the spaces and tabs at both ends: "  localhost " -> "localhost"
+// Removes the spaces at both ends: "  localhost " -> "localhost".
+// Tabs stay, like NGINX: "Host:<tab>a" keeps its tab, and the Host check refuses it.
 static std::string trim(const std::string& text)
 {
-	std::size_t first = text.find_first_not_of(" \t");
+	std::size_t first = text.find_first_not_of(' ');
 	if (first == std::string::npos)
 		return "";
-	std::size_t last = text.find_last_not_of(" \t");
+	std::size_t last = text.find_last_not_of(' ');
 	return text.substr(first, last - first + 1);
 }
 
@@ -294,6 +295,22 @@ static bool isBadHost(const std::string& host)
 	return host.empty() || host == "." || host.find(' ') != std::string::npos
 		|| hasControlChar(host) || host.find('/') != std::string::npos
 		|| host.find("..") != std::string::npos;
+}
+
+// A Content-Length NGINX accepts: only digits ("05" is fine), and not more than
+// 9223372036854775807, the largest number a long long can hold.
+static bool isContentLength(const std::string& value)
+{
+	if (!isDigits(value))
+		return false;
+	std::size_t firstDigit = value.find_first_not_of('0');
+	if (firstDigit == std::string::npos)
+		return true;	// Only zeros: it is 0.
+	std::string number = value.substr(firstDigit);
+	const std::string max = "9223372036854775807";
+	if (number.size() != max.size())
+		return number.size() < max.size();
+	return number <= max;	// Same number of digits: comparing the text compares the numbers.
 }
 
 ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus)
@@ -378,6 +395,15 @@ ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus
 	// 3. Host: required from HTTP/1.1 on (HTTP/1.0 does not need it), and never invalid.
 	bool hasHost = parsed.headers.count("host") > 0;
 	if ((!hasHost && parsed.version != "HTTP/1.0") || (hasHost && isBadHost(parsed.headers.at("host"))))
+	{
+		errorStatus = 400;
+		return ParseStatus::Error;
+	}
+
+	// Content-Length, if there is one, must be a number NGINX accepts. Like NGINX, this is
+	// checked for every method (a GET too) and before the 405.
+	if (parsed.headers.count("content-length") > 0
+		&& !isContentLength(parsed.headers.at("content-length")))
 	{
 		errorStatus = 400;
 		return ParseStatus::Error;

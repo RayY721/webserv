@@ -62,6 +62,8 @@ def test_accepted_like_nginx():
         b"GET / HTTP/1.0999\r\nHost: a\r\n\r\n",            # minor 999 (leading zeros do not count)
         b"GET / HTTP/1.00\r\n\r\n",                         # HTTP/1.00 is HTTP/1.0: no Host needed
         b"GET / HTTP/1.1\r\nHost: a@b\r\n\r\n",             # the Host header accepts '@'
+		b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 05\r\n\r\n",   # leading zero
+        b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 9223372036854775807\r\n\r\n",  # the largest
     ]:
         assert parse(raw)[0] == "done", raw
 
@@ -122,6 +124,11 @@ def test_400():
         b"GET / HTTP/1.0\r\nHost\r\n\r\n",                   # 'Host' without ':' is an empty Host
         b"GET / HTTP/1.1\r\nhost\r\nHost: a\r\n\r\n",        # ... and counts as a second Host
         b"GET / HTTP/1.1\r\nHost: a\r\nfoo bar\r\n\r\n",     # line without ':' with a space
+		b"GET / HTTP/1.1\r\nHost:\ta\r\n\r\n",                 # tab before Host: only spaces are removed
+        b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: abc\r\n\r\n",  # not a number, even with GET
+        b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n\r\n",      # empty
+        b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n",
+        b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 9223372036854775808\r\n\r\n",  # too large
     ]:
         assert parse(raw) == ["error 400"], raw
 
@@ -138,3 +145,4 @@ def test_505():
 def test_405():
     assert parse(b"FOO / HTTP/1.1\r\nHost: a\r\n\r\n") == ["error 405"]
     assert parse(b"FOO / HTTP/1.1\r\n\r\n") == ["error 400"]             # Host is checked first
+    assert parse(b"FOO / HTTP/1.1\r\nHost: a\r\nContent-Length: abc\r\n\r\n") == ["error 400"]  # and Content-Length

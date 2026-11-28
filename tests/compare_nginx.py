@@ -118,6 +118,11 @@ CASES = [
     ("'host' without ':' + Host: a", b"GET / HTTP/1.1\r\nhost\r\nHost: a\r\n\r\n"),
     ("'foo bar' without ':'", b"GET / HTTP/1.1\r\nHost: a\r\nfoo bar\r\n\r\n"),
     ("'f@o' without ':'", b"GET / HTTP/1.1\r\nHost: a\r\nf@o\r\n\r\n"),
+	    # Tabs around a header value stay (only spaces are removed), like NGINX.
+    ("Host:<tab>a", b"GET / HTTP/1.1\r\nHost:\ta\r\n\r\n"),
+    ("Host: a<tab>", b"GET / HTTP/1.1\r\nHost: a\t\r\n\r\n"),
+    ("Host with spaces around", b"GET / HTTP/1.1\r\nHost:   a   \r\n\r\n"),
+    ("tabs around another value", b"GET / HTTP/1.1\r\nHost: a\r\nX:\tv\t\r\n\r\n"),
 ]
 
 # Every printable character inside the host of a full URL and inside the Host header,
@@ -126,6 +131,15 @@ for code in range(33, 127):
     char = bytes([code])
     CASES.append((f"URL host a{chr(code)}b", b"GET http://a" + char + b"b/x HTTP/1.1\r\nHost: z\r\n\r\n"))
     CASES.append((f"Host a{chr(code)}b", b"GET / HTTP/1.1\r\nHost: a" + char + b"b\r\n\r\n"))
+
+
+# Content-Length values, with GET (NGINX checks them for every method) and with FOO (400 before 405).
+for value in [b"", b" ", b"abc", b"-1", b"+3", b"1a", b"3,3", b"0x5", b"5.0", b"5 5", b"\t5", b"5\t",
+              b"0", b"5", b"05", b"  5  ", b"00000000000000000000001",
+              b"9223372036854775807", b"09223372036854775807", b"9223372036854775808", b"99999999999999999999"]:
+	CASES.append((f"GET + Content-Length: {value!r}", b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: " + value + b"\r\n\r\n"))
+CASES.append(("FOO + Content-Length: abc", b"FOO / HTTP/1.1\r\nHost: a\r\nContent-Length: abc\r\n\r\n"))
+CASES.append(("'Content-Length' without ':'", b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length\r\n\r\n"))
 
 def nginx_status(raw, port):
     with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
