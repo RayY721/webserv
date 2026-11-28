@@ -64,6 +64,8 @@ def test_accepted_like_nginx():
         b"GET / HTTP/1.1\r\nHost: a@b\r\n\r\n",             # the Host header accepts '@'
 		b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 05\r\n\r\n",   # leading zero
         b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 9223372036854775807\r\n\r\n",  # the largest
+		b"GET / HTTP/1.1\r\nHost: a.:80\r\n\r\n",            # name "a." -> "a"
+        b"GET http://a./x HTTP/1.1\r\nHost: a\r\n\r\n",       # the same in a full URL
     ]:
         assert parse(raw)[0] == "done", raw
 
@@ -129,6 +131,9 @@ def test_400():
         b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n\r\n",      # empty
         b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n",
         b"GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 9223372036854775808\r\n\r\n",  # too large
+		b"GET / HTTP/1.1\r\nHost: :80\r\n\r\n",              # empty name before the port
+        b"GET / HTTP/1.1\r\nHost: .:80\r\n\r\n",             # "." without its '.' is empty
+        b"GET http://./ HTTP/1.1\r\nHost: a\r\n\r\n",         # the same in a full URL
     ]:
         assert parse(raw) == ["error 400"], raw
 

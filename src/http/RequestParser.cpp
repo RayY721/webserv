@@ -90,6 +90,18 @@ static bool isScheme(const std::string& text)
 	return true;
 }
 
+// The name of a host is the part before the port (before the first ':'), without one '.'
+// at the end: "a.:80" -> "a". NGINX refuses a host whose name is empty: ":80", ".", ".:80".
+static bool hasEmptyName(const std::string& host)
+{
+	if (!host.empty() && host[0] == '[')
+		return false;	// "[::1]": the ':' inside the brackets are not a port.
+	std::string name = host.substr(0, host.find(':'));
+	if (!name.empty() && name.back() == '.')
+		name.pop_back();
+	return name.empty();
+}
+
 // The host of a full URL, with its port if there is one, as NGINX accepts it:
 // a name ("a.b-c") or an address in brackets ("[::1]"), then maybe ':' and digits ("a:80").
 static bool isUrlHost(const std::string& text)
@@ -111,7 +123,7 @@ static bool isUrlHost(const std::string& text)
 		while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i]))
 				|| text[i] == '.' || text[i] == '-'))
 			i++;
-		if (i == 0 || text.substr(0, i).find("..") != std::string::npos)
+		if (hasEmptyName(text) || text.substr(0, i).find("..") != std::string::npos)
 			return false;
 	}
 	if (i == text.size())
@@ -288,11 +300,11 @@ static bool parseHeaderLine(const std::string& line, Request& req)
 	return true;
 }
 
-// A Host value NGINX refuses with 400: empty, ".", with a space or a control character
-// (a tab included), with a '/', or with "..".
+// A Host value NGINX refuses with 400: an empty name (":80", ".", ".:80"), a space or a
+// control character (a tab included), a '/', or "..".
 static bool isBadHost(const std::string& host)
 {
-	return host.empty() || host == "." || host.find(' ') != std::string::npos
+	return hasEmptyName(host) || host.find(' ') != std::string::npos
 		|| hasControlChar(host) || host.find('/') != std::string::npos
 		|| host.find("..") != std::string::npos;
 }

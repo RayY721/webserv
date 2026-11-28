@@ -123,6 +123,16 @@ CASES = [
     ("Host: a<tab>", b"GET / HTTP/1.1\r\nHost: a\t\r\n\r\n"),
     ("Host with spaces around", b"GET / HTTP/1.1\r\nHost:   a   \r\n\r\n"),
     ("tabs around another value", b"GET / HTTP/1.1\r\nHost: a\r\nX:\tv\t\r\n\r\n"),
+	    # The name of a host (before the port, without one '.' at the end) may not be empty.
+    ("Host :80", b"GET / HTTP/1.1\r\nHost: :80\r\n\r\n"),
+    ("Host .:80", b"GET / HTTP/1.1\r\nHost: .:80\r\n\r\n"),
+    ("Host :", b"GET / HTTP/1.1\r\nHost: :\r\n\r\n"),
+    ("Host :[::1]", b"GET / HTTP/1.1\r\nHost: :[::1]\r\n\r\n"),
+    ("Host a.:80", b"GET / HTTP/1.1\r\nHost: a.:80\r\n\r\n"),
+    ("Host [::1]:80", b"GET / HTTP/1.1\r\nHost: [::1]:80\r\n\r\n"),
+    ("http://./", b"GET http://./ HTTP/1.1\r\nHost: a\r\n\r\n"),
+    ("http://.:80/", b"GET http://.:80/ HTTP/1.1\r\nHost: a\r\n\r\n"),
+    ("http://a./x", b"GET http://a./x HTTP/1.1\r\nHost: a\r\n\r\n"),
 ]
 
 # Every printable character inside the host of a full URL and inside the Host header,
