@@ -47,6 +47,46 @@ static void dumpTokens(const std::string &content)
 				  << '\t' << tokens[i].text << '\n';
 }
 
+static const char *methodName(Method method)
+{
+	switch (method)
+	{
+	case Method::Get:
+		return "GET";
+	case Method::Post:
+		return "POST";
+	case Method::Delete:
+		return "DELETE";
+	case Method::Unknown:
+		return "UNKNOWN";
+	}
+	return "?";
+}
+
+// Empty strings and an unset redirect are left out, so each line is a real value.
+static void dumpLocation(const LocationConfig &location)
+{
+	std::cout << "location " << location.path << '\n';
+	std::cout << "methods";
+	std::set<Method>::const_iterator method;
+	for (method = location.methods.begin(); method != location.methods.end(); ++method)
+		std::cout << ' ' << methodName(*method);
+	std::cout << '\n';
+	std::cout << "autoindex " << (location.autoindex ? "on" : "off") << '\n';
+	if (!location.root.empty())
+		std::cout << "root " << location.root << '\n';
+	if (!location.index.empty())
+		std::cout << "index " << location.index << '\n';
+	if (location.return_status != 0)
+		std::cout << "return " << location.return_status << ' '
+				  << location.return_target << '\n';
+	if (!location.upload_store.empty())
+		std::cout << "upload_store " << location.upload_store << '\n';
+	std::map<std::string, std::string>::const_iterator cgi;
+	for (cgi = location.cgi.begin(); cgi != location.cgi.end(); ++cgi)
+		std::cout << "cgi " << cgi->first << ' ' << cgi->second << '\n';
+}
+
 static void dumpServers(const std::string &content)
 {
 	std::vector<ServerConfig> servers = parseConfig(tokenize(content));
@@ -63,6 +103,8 @@ static void dumpServers(const std::string &content)
 		for (it = server.error_page.begin(); it != server.error_page.end(); ++it)
 			std::cout << "error_page " << it->first << ' ' << it->second << '\n';
 		std::cout << "client_max_body_size " << server.client_max_body_size << '\n';
+		for (std::size_t j = 0; j < server.locations.size(); ++j)
+			dumpLocation(server.locations[j]);
 	}
 }
 

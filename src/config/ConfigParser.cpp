@@ -162,25 +162,121 @@ static void applyServerDirective(ServerConfig &server, std::set<std::string> &se
 		server.client_max_body_size = parseBodySize(args[0], name.line);
 }
 
-// C4b replaces this with real location parsing; for now only the shape is checked.
-static void skipLocation(const std::vector<Token> &tokens, std::size_t &pos,
-	const Token &name)
+static Method parseMethod(const std::string &word, int line)
+{
+	if (word == "GET")
+		return Method::Get;
+	if (word == "POST")
+		return Method::Post;
+	if (word == "DELETE")
+		return Method::Delete;
+	throw ConfigError(line, "invalid method '" + word + "'");
+}
+
+static bool isRedirectStatus(std::size_t status)
+{
+	return status == 301 || status == 302 || status == 303
+		|| status == 307 || status == 308;
+}
+
+static void applyLocationDirective(LocationConfig &location, std::set<std::string> &seen,
+	const Token &name, const std::vector<std::string> &args)
+{
+	if (name.text == "cgi")
+	{
+		expectArgs(name, args, 2);
+		if (args[0].size() < 2 || args[0][0] != '.')
+			throw ConfigError(name.line, "invalid cgi extension '" + args[0] + "'");
+		if (location.cgi.count(args[0]))
+			throw ConfigError(name.line, "duplicate cgi for extension " + args[0]);
+		location.cgi[args[0]] = args[1];
+		return;
+	}
+	if (!seen.insert(name.text).second)
+		throw ConfigError(name.line, "duplicate " + name.text);
+	if (name.text == "methods")
+	{
+		if (args.empty())
+			throw ConfigError(name.line, "methods expects at least 1 argument");
+		// The default is GET only; a methods directive replaces it, not extends it.
+		location.methods.clear();
+		for (std::size_t i = 0; i < args.size(); ++i)
+			location.methods.insert(parseMethod(args[i], name.line));
+		return;
+	}
+	if (name.text == "return")
+	{
+		expectArgs(name, args, 2);
+		std::size_t status = parseNumber(args[0], 999, name.line, "return status", args[0]);
+		if (!isRedirectStatus(status))
+			throw ConfigError(name.line, "return status must be 301, 302, 303, 307 or 308");
+		location.return_status = static_cast<int>(status);
+		location.return_target = args[1];
+		return;
+	}
+	expectArgs(name, args, 1);
+	if (name.text == "root")
+		location.root = args[0];
+	else if (name.text == "index")
+		location.index = args[0];
+	else if (name.text == "upload_store")
+		location.upload_store = args[0];
+	else if (args[0] == "on" || args[0] == "off")
+		location.autoindex = args[0] == "on";
+	else
+		throw ConfigError(name.line, "autoindex expects on or off");
+}
+
+// "/uploads/" and "/uploads" are the same route, so the trailing '/' is
+// dropped; "/" itself stays.
+static std::string normalizeLocationPath(std::string path)
+{
+	while (path.size() > 1 && path[path.size() - 1] == '/')
+		path.erase(path.size() - 1);
+	return path;
+}
+
+// Called after the "location" word; consumes the path and the block up to its '}'.
+static LocationConfig parseLocation(const std::vector<Token> &tokens, std::size_t &pos,
+	const Token &keyword)
 {
 	if (pos >= tokens.size() || tokens[pos].type != Token::Word)
-		throw ConfigError(name.line, "location expects a path");
-	++pos;
+		throw ConfigError(keyword.line, "location expects a path");
+	const Token &path = tokens[pos++];
+	if (path.text[0] != '/')
+		throw ConfigError(path.line, "location path must start with '/'");
 	if (pos >= tokens.size() || tokens[pos].type != Token::OpenBrace)
-		throw ConfigError(tokens[pos - 1].line, "expected '{' after location path");
+		throw ConfigError(path.line, "expected '{' after location path");
 	++pos;
-	while (pos < tokens.size() && tokens[pos].type != Token::CloseBrace)
+	LocationConfig location;
+	location.path = normalizeLocationPath(path.text);
+	std::set<std::string> seen;
+	while (true)
 	{
-		if (tokens[pos].type == Token::OpenBrace)
-			throw ConfigError(tokens[pos].line, "unexpected '{'");
-		++pos;
+		if (pos >= tokens.size())
+			throw ConfigError(lastLine(tokens), "missing '}'");
+		const Token &name = tokens[pos++];
+		if (name.type == Token::CloseBrace)
+			break;
+		if (name.type != Token::Word)
+			throw ConfigError(name.line, "unexpected '" + name.text + "'");
+		if (name.text == "location")
+			throw ConfigError(name.line, "nested location is not allowed");
+		if (name.text != "root" && name.text != "index" && isServerDirective(name.text))
+			throw ConfigError(name.line, name.text + " is not allowed in a location block");
+		if (name.text != "root" && name.text != "index" && !isLocationDirective(name.text))
+			throw ConfigError(name.line, "unknown directive '" + name.text + "'");
+		applyLocationDirective(location, seen, name, readArgs(tokens, pos, name));
 	}
-	if (pos >= tokens.size())
-		throw ConfigError(lastLine(tokens), "missing '}'");
-	++pos;
+	return location;
+}
+
+static bool hasLocation(const ServerConfig &server, const std::string &path)
+{
+	for (std::size_t i = 0; i < server.locations.size(); ++i)
+		if (server.locations[i].path == path)
+			return true;
+	return false;
 }
 
 // Called after "server {"; consumes everything up to the matching '}'.
@@ -200,7 +296,10 @@ static ServerConfig parseServer(const std::vector<Token> &tokens, std::size_t &p
 			throw ConfigError(name.line, "unexpected '" + name.text + "'");
 		if (name.text == "location")
 		{
-			skipLocation(tokens, pos, name);
+			LocationConfig location = parseLocation(tokens, pos, name);
+			if (hasLocation(server, location.path))
+				throw ConfigError(name.line, "duplicate location " + location.path);
+			server.locations.push_back(location);
 			continue;
 		}
 		if (isLocationDirective(name.text))
@@ -211,6 +310,9 @@ static ServerConfig parseServer(const std::vector<Token> &tokens, std::size_t &p
 	}
 	if (server.listen.empty())
 		throw ConfigError(serverLine, "server block has no listen directive");
+	// Every URI must match some location, so route code needs no "no match" case.
+	if (!hasLocation(server, "/"))
+		server.locations.push_back(LocationConfig());
 	return server;
 }
 

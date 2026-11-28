@@ -93,11 +93,31 @@ def test_default_conf_becomes_servers():
         "index index.html",
         "error_page 404 ../www/errors/404.html",
         "client_max_body_size 1048576",
+        "location /",
+        "methods GET",
+        "autoindex off",
+        "location /uploads",
+        "methods GET POST DELETE",
+        "autoindex on",
+        "root ../www/uploads",
+        "upload_store ../www/uploads",
+        "location /old",
+        "methods GET",
+        "autoindex off",
+        "return 301 /new",
+        "location /cgi-bin",
+        "methods GET POST",
+        "autoindex off",
+        "root ../cgi-bin",
+        "cgi .py /usr/bin/python3",
         "server",
         "listen 127.0.0.1 8081",
         "root ../www/site-b",
         "index index.html",
         "client_max_body_size 1048576",
+        "location /",
+        "methods GET",
+        "autoindex off",
     ]
 
 
@@ -120,6 +140,9 @@ def test_server_defaults_and_listen_forms():
         "error_page 404 b.html",
         "error_page 500 a.html",
         "client_max_body_size 1048576",
+        "location /",
+        "methods GET",
+        "autoindex off",
     ]
 
 
@@ -188,3 +211,127 @@ def test_broken_structure_is_rejected():
     assert_config_error("listen 80;", 1)
     assert_config_error("# only a comment\n", 1)
     assert_config_error("server {\n    listen 80;\n    location / {\n", 3)
+
+
+def locations_of(body, listen="80"):
+    """Parses one server with the given location text; returns lines after the server fields."""
+    result = dump_servers_of(f"server {{\n    listen {listen};\n{body}}}")
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    return lines[lines.index("client_max_body_size 1048576") + 1:]
+
+
+def test_location_paths_are_normalized():
+    assert locations_of("location /uploads/ { }\nlocation / { }\n") == [
+        "location /uploads", "methods GET", "autoindex off",
+        "location /", "methods GET", "autoindex off",
+    ], "a server with its own / must not get a second one"
+
+
+def test_location_defaults_and_added_root():
+    assert locations_of("location /x { }\n") == [
+        "location /x", "methods GET", "autoindex off",
+        "location /", "methods GET", "autoindex off",
+    ]
+
+
+def test_methods_replace_the_default_get():
+    lines = locations_of("location / {\n    methods POST;\n}\n")
+    assert lines[1] == "methods POST"
+
+
+def test_location_values():
+    assert locations_of(
+        "location / {\n"
+        "    index home.html;\n"
+        "    cgi .py /usr/bin/python3;\n"
+        "    cgi .sh /bin/sh;\n"
+        "}\n"
+    ) == [
+        "location /", "methods GET", "autoindex off", "index home.html",
+        "cgi .py /usr/bin/python3", "cgi .sh /bin/sh",
+    ]
+
+
+def test_every_redirect_code_is_accepted():
+    for code in [301, 302, 303, 307, 308]:
+        lines = locations_of(f"location / {{\n    return {code} /new;\n}}\n")
+        assert f"return {code} /new" in lines
+
+
+def test_same_path_in_different_servers_is_accepted():
+    result = dump_servers_of(
+        "server {\n    listen 80;\n    location /a { }\n}\n"
+        "server {\n    listen 81;\n    location /a { }\n}\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines().count("location /a") == 2
+
+
+def test_duplicates_are_tracked_per_location():
+    lines = locations_of("location /a {\n    root x;\n}\nlocation /b {\n    root y;\n}\n")
+    assert "root x" in lines and "root y" in lines
+
+
+def location_error(body, line):
+    return assert_config_error(f"server {{\n    listen 80;\n{body}}}", line)
+
+
+def test_duplicate_locations_are_rejected():
+    location_error("location /uploads { }\nlocation /uploads/ { }\n", 4)
+    location_error("location / { }\nlocation / { }\n", 4)
+
+
+def test_bad_location_structure_is_rejected():
+    location_error("location / {\n    ;\n}\n", 4)
+    location_error("location / {\n    {\n}\n", 4)
+    stderr = location_error("location / {\n    location /a { }\n}\n", 4)
+    assert "nested" in stderr
+    location_error("location uploads { }\n", 3)
+    location_error("location\n{ }\n", 3)
+    location_error("location / {\n    methods GET\n}\n", 4)
+
+
+def test_bad_location_directives_are_rejected():
+    for directive in ["methods get;", "methods PUT;", "methods GET GETT;", "methods;",
+                      "return 200 /x;", "return 304 /x;", "return 301;",
+                      "autoindex yes;", "autoindex;",
+                      "cgi py /usr/bin/python3;", "cgi . /usr/bin/python3;",
+                      "cgi .py;", "upload_store a b;", "lisen 80;"]:
+        location_error(f"location / {{\n    {directive}\n}}\n", 4)
+
+
+def test_server_directives_are_rejected_in_a_location():
+    for directive in ["listen 81;", "error_page 404 a;", "client_max_body_size 5;"]:
+        stderr = location_error(f"location / {{\n    {directive}\n}}\n", 4)
+        assert "not allowed" in stderr
+
+
+def test_duplicates_in_a_location_are_rejected():
+    for first, second in [("root a;", "root b;"), ("methods GET;", "methods POST;"),
+                          ("cgi .py a;", "cgi .py b;"), ("autoindex on;", "autoindex off;")]:
+        location_error(f"location / {{\n    {first}\n    {second}\n}}\n", 5)
+
+def test_more_redirect_codes_are_rejected():
+    for value in ["300 /x", "305 /x", "306 /x", "309 /x", "3000 /x", "301x /x", "301 /a /b"]:
+        location_error(f"location / {{\n    return {value};\n}}\n", 4)
+
+
+def test_more_duplicates_in_a_location_are_rejected():
+    for directive in ["index a;", "return 301 /a;", "upload_store a;"]:
+        location_error(f"location / {{\n    {directive}\n    {directive}\n}}\n", 5)
+
+
+def test_several_trailing_slashes_are_removed():
+    assert locations_of("location /a// { }\n")[0] == "location /a"
+
+
+def test_incomplete_location_is_rejected():
+    location_error("location /a;\n", 3)
+    location_error("location /a /b { }\n", 3)
+    location_error("location /a\nroot x;\n", 3)
+    assert_config_error("server {\n    listen 80;\n    location", 3)
+    assert_config_error("server {\n    listen 80;\n    location /a", 3)
+
+
+def test_duplicate_location_reports_its_own_line():
+    location_error("location /a { }\nlocation /a {\n    root x;\n}\n", 4)
