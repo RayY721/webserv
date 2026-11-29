@@ -14,20 +14,21 @@ static int lastLine(const std::vector<Token> &tokens)
 }
 
 // Decimal digits only. Overflow is checked before each step, so a huge value
-// is reported as an error instead of wrapping around.
+// is reported as an error instead of wrapping around. Errors quote `shown`, the
+// value as the user wrote it, which differs from `text` when a suffix was removed.
 static std::size_t parseNumber(const std::string &text, std::size_t max,
-	int line, const std::string &what)
+	int line, const std::string &what, const std::string &shown)
 {
 	if (text.empty())
-		throw ConfigError(line, "invalid " + what + " '" + text + "'");
+		throw ConfigError(line, "invalid " + what + " '" + shown + "'");
 	std::size_t value = 0;
 	for (std::size_t i = 0; i < text.size(); ++i)
 	{
 		if (!std::isdigit(static_cast<unsigned char>(text[i])))
-			throw ConfigError(line, "invalid " + what + " '" + text + "'");
+			throw ConfigError(line, "invalid " + what + " '" + shown + "'");
 		std::size_t digit = text[i] - '0';
 		if (value > (max - digit) / 10)
-			throw ConfigError(line, what + " '" + text + "' is too large");
+			throw ConfigError(line, what + " '" + shown + "' is too large");
 		value = value * 10 + digit;
 	}
 	return value;
@@ -52,7 +53,7 @@ static std::size_t parseBodySize(const std::string &text, int line)
 	if (digits.empty())
 		throw ConfigError(line, "invalid client_max_body_size '" + text + "'");
 	std::size_t value = parseNumber(digits,
-		std::numeric_limits<std::size_t>::max() / unit, line, "client_max_body_size");
+		std::numeric_limits<std::size_t>::max() / unit, line, "client_max_body_size", text);
 	if (value == 0)
 		throw ConfigError(line, "client_max_body_size must be at least 1");
 	return value * unit;
@@ -91,7 +92,7 @@ static ListenAddress parseListen(const std::string &value, int line)
 		if (address != "localhost" && !isIPv4(address))
 			throw ConfigError(line, "invalid listen address '" + address + "'");
 	}
-	std::size_t number = parseNumber(port, 65535, line, "port");
+	std::size_t number = parseNumber(port, 65535, line, "port", port);
 	if (number == 0)
 		throw ConfigError(line, "port must be between 1 and 65535");
 	return ListenAddress(address, static_cast<unsigned short>(number));
@@ -142,7 +143,7 @@ static void applyServerDirective(ServerConfig &server, std::set<std::string> &se
 	if (name.text == "error_page")
 	{
 		expectArgs(name, args, 2);
-		int status = static_cast<int>(parseNumber(args[0], 599, name.line, "error_page status"));
+		int status = static_cast<int>(parseNumber(args[0], 599, name.line, "error_page status", args[0]));
 		if (status < 400)
 			throw ConfigError(name.line, "error_page status must be between 400 and 599");
 		if (server.error_page.count(status))

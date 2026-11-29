@@ -151,6 +151,15 @@ def test_bad_body_sizes_are_rejected():
             f"server {{\n    listen 80;\n    client_max_body_size {value};\n}}", 3)
 
 
+def test_body_size_errors_quote_the_original_value():
+    cases = {"1KM": "invalid client_max_body_size '1KM'",
+             "17592186044416M": "client_max_body_size '17592186044416M' is too large"}
+    for value, message in cases.items():
+        stderr = assert_config_error(
+            f"server {{\n    listen 80;\n    client_max_body_size {value};\n}}", 3)
+        assert message in stderr, stderr
+
+
 def test_bad_error_pages_are_rejected():
     assert_config_error("server {\n    listen 80;\n    error_page 404;\n}", 3)
     assert_config_error("server {\n    listen 80;\n    error_page 399 a;\n}", 3)
