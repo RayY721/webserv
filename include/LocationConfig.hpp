@@ -11,6 +11,8 @@
 // Empty root/index means the location uses the server's value.
 //
 // Parser obligations:
+// - path must start with '/'. Two locations with the same normalized path in
+//   one server are a config error.
 // - path is stored without a trailing '/', except "/" itself:
 //   "location /uploads/" and "location /uploads" both store "/uploads".
 //   B matches whole segments: "/uploads" matches "/uploads" and "/uploads/...".
@@ -19,8 +21,11 @@
 //   Method::Unknown is never stored.
 // - return_status is one of 301, 302, 303, 307, 308; any other code is a
 //   config error.
-// - Relative root, upload_store and cgi executable paths are resolved against
-//   the config file directory; absolute paths stay absolute.
+// - Every cgi key starts with '.' and contains at least one character after
+//   it (".py"); B matches it against the script name's extension, dot included.
+// - Relative root, upload_store and cgi executable paths must be resolved
+//   against the config file directory before runtime use; absolute paths stay
+//   absolute. The parser currently stores paths as written (see ConfigParser.hpp).
 class LocationConfig
 {
 public:

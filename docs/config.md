@@ -141,6 +141,15 @@ written. They describe intended behavior, not tested implementation.
   directory, and redirect targets are URLs, not config-relative file paths.
   Preserve original values and source lines for diagnostics. Required demo
   assets and their startup availability checks remain later implementation work.
+  **Current implementation status (C4b):** the parser currently stores paths
+  as written; resolving them against the config file directory is still to be
+  done, before any runtime code uses them.
+- **Decided (C4b):** a location path must start with `/`, and two locations
+  with the same normalized path in one server are a config error (the same
+  path in different servers is fine). A default `location /` is added only if
+  the server has no location whose normalized path is `/`. A `cgi` extension
+  must start with `.` and contain at least one character after it (`.py`);
+  B matches it against the script name's extension, dot included.
 - **Decided:** Keep C2's server defaults `root .` and `index index.html`;
   a location without either value inherits that value from its server.
 - **Decided:** Accept a positive decimal byte count, optionally followed by
