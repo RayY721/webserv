@@ -124,7 +124,6 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					clients.erase(cit);
 					continue;
 				}
-
 			}
 			catch (const std::exception &e)
 			{
