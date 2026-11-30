@@ -50,7 +50,7 @@ def test_malformed_request_gets_an_error_response():
 
 def test_client_that_stops_sending_still_gets_its_response():
     # Like printf ... | nc: the client sends the request, then closes its sending side.
-    # On macOS, poll() reports POLLIN and POLLHUP together for this client.
+    # poll() can report POLLIN and POLLHUP together for this client: the request must still be answered.
     with webserv(CONFIG, port=PORT):
         with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as connection:
             connection.sendall(REQUEST.encode())
