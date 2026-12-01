@@ -1,17 +1,26 @@
 #include "RequestHandler.hpp"
+#include "Router.hpp"
 
 #include <string>
 
-// For now every request gets the same small page, so A can test A5 with curl.
-// B6 will look for the file of req.path in the server's root.
-// The parameters have no name yet because they are not used yet: -Werror would refuse them.
-Response handleRequest(const Request&, const ServerConfig& server)
+// B6a: finds the location of req.path and the file on disk it points to.
+// For now the page only shows them, so they can be checked with curl.
+// B6b will send the file itself instead of this page.
+Response handleRequest(const Request& req, const ServerConfig& server)
 {
+	const LocationConfig* loc = matchLocation(req.path, server);
+	if (loc == nullptr)
+		return errorResponse(404, server);
+
+	std::string file = resolvePath(req.path, *loc, server);
+
 	Response response;
 	response.status = 200;
 	response.headers["Content-Type"] = "text/html";
-	// The root lets A5 check with curl that 8080 and 8081 use different servers. B6 replaces this page.
-	response.body = "<html><body><h1>webserv is alive</h1><p>root: " + server.root + "</p></body></html>\n";
+	response.body = "<html><body><h1>webserv is alive</h1>";
+	response.body += "<p>location: " + loc->path + "</p>";
+	response.body += "<p>file: " + file + "</p>";
+	response.body += "</body></html>\n";
 	return response;
 }
 
