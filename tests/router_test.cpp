@@ -1,6 +1,8 @@
 #include <iostream>
 #include <string>
+#include <vector>
 
+#include "RequestHandler.hpp"
 #include "Router.hpp"
 #include "RequestParser.hpp"
 
@@ -202,6 +204,205 @@ static void testWithParser()
 		fileFor("/images/../../etc/passwd", server), "error 400");
 }
 
+// More edge cases for the location of a path.
+static void testMatchLocationEdgeCases()
+{
+	ServerConfig server;
+	addLocation(server, "/a", "www/a");
+	addLocation(server, "/a/b", "www/ab");
+	addLocation(server, "/a/b/c", "www/abc");
+	addLocation(server, "/a.b", "www/dot");
+	addLocation(server, "/fav.ico", "www/icon.ico");
+
+	checkText("/a/ -> /a", matchedPath("/a/", server), "/a");
+	checkText("/a/b/ -> /a/b", matchedPath("/a/b/", server), "/a/b");
+	checkText("/a/b/cd -> /a/b", matchedPath("/a/b/cd", server), "/a/b");
+	checkText("/a/b/c/d/e -> /a/b/c", matchedPath("/a/b/c/d/e", server), "/a/b/c");
+	checkText("/x/a/b -> none: not at the start", matchedPath("/x/a/b", server), "none");
+	checkText("/aXb -> none: '.' is not a wildcard", matchedPath("/aXb", server), "none");
+	checkText("/a.b/x -> /a.b", matchedPath("/a.b/x", server), "/a.b");
+	checkText("/a\\b -> none: '\\' is not a '/'", matchedPath("/a\\b", server), "none");
+	checkText("/fav.ico -> /fav.ico: a location can be a file", matchedPath("/fav.ico", server), "/fav.ico");
+	checkText("/fav.ico.bak -> none", matchedPath("/fav.ico.bak", server), "none");
+	checkText("/ -> none", matchedPath("/", server), "none");
+
+	ServerConfig empty;
+	checkText("no locations at all: none", matchedPath("/a", empty), "none");
+
+	// A byte above 127 (UTF-8) is compared like any other.
+	ServerConfig utf8;
+	addLocation(utf8, "/a\xc3\xb1o", "www/year");
+	checkText("UTF-8 location", matchedPath("/a\xc3\xb1o/x", utf8), "/a\xc3\xb1o");
+	checkText("half of a UTF-8 letter -> none", matchedPath("/a\xc3", utf8), "none");
+}
+
+// More edge cases for the file on disk.
+static void testResolvePathEdgeCases()
+{
+	ServerConfig server;
+	server.root = "www/site-a/";
+	ServerConfig manySlashes;
+	manySlashes.root = "www/site-a//";
+	LocationConfig rootLoc = makeLocation("/", "");
+
+	checkText("server root ending in '/': no '//'", resolvePath("/x", rootLoc, server), "www/site-a/x");
+	checkText("server root ending in '//': no '//'", resolvePath("/x", rootLoc, manySlashes), "www/site-a/x");
+	checkText("location root ending in '//': no '//'",
+		resolvePath("/r/x", makeLocation("/r", "/srv//"), server), "/srv/x");
+	checkText("root //: no '//'", resolvePath("/r/x", makeLocation("/r", "//"), server), "/x");
+	checkText("root / with nothing after the prefix", resolvePath("/r", makeLocation("/r", "/"), server), "/");
+	checkText("root . ", resolvePath("/r/x", makeLocation("/r", "."), server), "./x");
+	checkText("own location / wins over the server's root",
+		resolvePath("/x", makeLocation("/", "www/own"), server), "www/own/x");
+	checkText("the prefix is removed only once",
+		resolvePath("/r/r/x", makeLocation("/r", "www/r"), server), "www/r/r/x");
+	checkText("two-folder prefix", resolvePath("/a/b/x", makeLocation("/a/b", "www"), server), "www/x");
+	checkText("a location that is a file",
+		resolvePath("/fav.ico", makeLocation("/fav.ico", "www/icon.ico"), server), "www/icon.ico");
+	checkText("no own root, path is the location",
+		resolvePath("/up", makeLocation("/up", ""), server), "www/site-a/up");
+	checkText("no own root, the final '/' stays",
+		resolvePath("/up/", makeLocation("/up", ""), server), "www/site-a/up/");
+
+	// The longest path the parser lets through is about 8 KB.
+	std::string longName(8000, 'a');
+	checkText("very long path", resolvePath("/r/" + longName, makeLocation("/r", "www"), server), "www/" + longName);
+}
+
+// Attacks and odd targets, through the real request parser.
+static void testWithParserEdgeCases()
+{
+	ServerConfig server;
+	server.root = "www/site-a";
+	addLocation(server, "/", "");
+	addLocation(server, "/images", "www/img");
+	addLocation(server, "/private", "www/private");
+
+	// Another way to write a protected folder must not skip its location.
+	checkText("/%70rivate/x is /private", fileFor("/%70rivate/x", server), "www/private/x");
+	checkText("//private/x is /private", fileFor("//private/x", server), "www/private/x");
+	checkText("/./private/x is /private", fileFor("/./private/x", server), "www/private/x");
+	checkText("/images/../private/x is /private", fileFor("/images/../private/x", server), "www/private/x");
+	checkText("/private%2Fx is /private", fileFor("/private%2Fx", server), "www/private/x");
+	checkText("/images%2F..%2Fprivate/x is /private", fileFor("/images%2F..%2Fprivate/x", server), "www/private/x");
+	checkText("full URL is /private", fileFor("http://h/private/x", server), "www/private/x");
+
+	checkText("/images/.. is /", fileFor("/images/..", server), "www/site-a/");
+	checkText("/images/. is /images/", fileFor("/images/.", server), "www/img/");
+	checkText("/images// is /images/", fileFor("/images//", server), "www/img/");
+	checkText("/images/a/../../x leaves /images", fileFor("/images/a/../../x", server), "www/site-a/x");
+	checkText("... is a normal name", fileFor("/images/.../x", server), "www/img/.../x");
+	checkText("..a is a normal name", fileFor("/images/..a", server), "www/img/..a");
+	checkText("'\\' does not go up", fileFor("/images/..\\x", server), "www/img/..\\x");
+
+	// %25 is '%': decoded once, so "%252e" is the name "%2e", not a dot.
+	checkText("%252e%252e is decoded only once", fileFor("/images/%252e%252e/x", server), "www/img/%2e%2e/x");
+	checkText("%3F is part of the name, not a query", fileFor("/images/a%3Fb", server), "www/img/a?b");
+	checkText("%23 is part of the name", fileFor("/images/a%23b", server), "www/img/a#b");
+	checkText("%20 is a space", fileFor("/images/a%20b", server), "www/img/a b");
+	checkText("'+' stays '+'", fileFor("/images/a+b", server), "www/img/a+b");
+	checkText("'..' in the query is not a path", fileFor("/images/a?/../../x", server), "www/img/a");
+	checkText("'#' ends the path", fileFor("/images/a#/../../x", server), "www/img/a");
+
+	checkText("%00 is refused", fileFor("/images/a%00.png", server), "error 400");
+	checkText("bad %XX is refused", fileFor("/images/%zz", server), "error 400");
+	checkText("/%2e%2e/%2e%2e/etc/passwd is refused", fileFor("/%2e%2e/%2e%2e/etc/passwd", server), "error 400");
+	checkText("/..%2f..%2fetc/passwd is refused", fileFor("/..%2f..%2fetc/passwd", server), "error 400");
+	checkText("/images/..%2f../etc/passwd is refused", fileFor("/images/..%2f../etc/passwd", server), "error 400");
+}
+
+// The location of a path, found in another way to compare with matchLocation:
+// removes the last folder until what is left is the path of a location.
+static std::string slowMatch(std::string path, const ServerConfig& server)
+{
+	while (true)
+	{
+		for (std::size_t i = 0; i < server.locations.size(); i++)
+			if (server.locations[i].path == path)
+				return path;
+		if (path == "/" || path.empty())
+			return "none";
+		std::size_t slash = path.rfind('/');
+		path = path.substr(0, slash);
+		if (path.empty())
+			path = "/";
+	}
+}
+
+// True if file is root itself or is inside it, without ".." or "//".
+static bool isInside(const std::string& file, const std::string& root)
+{
+	if (file.find("//") != std::string::npos || (file + "/").find("/../") != std::string::npos)
+		return false;
+	if (file == root)
+		return true;
+	return file.substr(0, root.size() + 1) == root + "/";
+}
+
+// Every target made of up to 4 of these parts (11110 targets): the router must agree with
+// slowMatch, and the file must always be inside the root of its location.
+static void testEveryCombination()
+{
+	ServerConfig server;
+	server.root = "/srv/site";
+	addLocation(server, "/", "");
+	addLocation(server, "/a", "/srv/a");
+	addLocation(server, "/a/b", "");
+	addLocation(server, "/a/b/a", "/srv/aba");
+
+	const std::vector<std::string> parts = {
+		"/a", "/b", "/ab", "/..", "/.", "/", "/%2e%2e", "%2F", "/%61", "/..."};
+	std::vector<std::string> targets = {""};
+	std::size_t first = 0;	// Where the targets of the last length start.
+	std::string wrong;		// The first target with a bad answer.
+	int done = 0;
+	for (int length = 1; length <= 4; length++)
+	{
+		std::size_t end = targets.size();
+		for (; first < end; first++)
+			for (std::size_t i = 0; i < parts.size(); i++)
+				targets.push_back(targets[first] + parts[i]);
+	}
+	for (std::size_t i = 1; i < targets.size() && wrong.empty(); i++)
+	{
+		std::string buffer = "GET " + targets[i] + " HTTP/1.1\r\nHost: a\r\n\r\n";
+		Request req;
+		int errorStatus = 0;
+		if (parseRequestHead(buffer, req, errorStatus) != ParseStatus::Done)
+			continue;
+		done++;
+		const LocationConfig* loc = matchLocation(req.path, server);
+		if (loc == nullptr || loc->path != slowMatch(req.path, server)
+			|| !isInside(resolvePath(req.path, *loc, server), rootFor(*loc, server)))
+			wrong = targets[i];
+	}
+	checkText("every combination of parts", wrong, "");
+	check("most combinations reach the router", done > 5000, true);
+}
+
+// handleRequest, with the path that the parser gives.
+static void testHandleRequest()
+{
+	ServerConfig server;
+	Request req;
+	req.method = Method::Get;
+	req.path = "/a";
+	check("no locations: 404", handleRequest(req, server).status == 404, true);
+
+	addLocation(server, "/", "");
+	check("with location /: 200", handleRequest(req, server).status == 200, true);
+
+	// "/%3Cscript%3E" arrives decoded: it must not become a tag in an HTML page.
+	req.path = "/<script>alert(1)</script>";
+	Response response = handleRequest(req, server);
+	bool html = response.headers["Content-Type"].find("text/html") == 0;
+	bool hasTag = response.body.find("<script>") != std::string::npos;
+	check("the path is not run as HTML (XSS)", html && hasTag, false);
+
+	// The answers must not change the config.
+	check("the config does not change", server.locations.size() == 1, true);
+}
+
 int main()
 {
 	testMatchesWholeFolder();
@@ -209,6 +410,11 @@ int main()
 	testRootFor();
 	testResolvePath();
 	testWithParser();
+	testMatchLocationEdgeCases();
+	testResolvePathEdgeCases();
+	testWithParserEdgeCases();
+	testEveryCombination();
+	testHandleRequest();
 	if (failures > 0)
 	{
 		std::cout << failures << " failed\n";
