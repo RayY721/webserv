@@ -15,7 +15,7 @@ struct Response
 	int status = 200;
 
 	// Name -> value pairs, saved as they are sent, e.g. "Content-Type" -> "text/html".
-	// Content-Length is not saved: it is calculated from the body when sending.
+	// Content-Length and Connection are never set here: A adds both when sending.
 	std::map<std::string, std::string> headers;
 
 	// What the client will see, e.g. a page or an image.
