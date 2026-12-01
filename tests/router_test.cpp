@@ -4,7 +4,7 @@
 #include "Router.hpp"
 
 // Test for B6a, without network: calls the router functions with
-// hand-written paths and checks every answer.
+// hand-written paths and configs, and checks every answer.
 // Build: make router_test   Run: ./router_test   (exit code 0 = all passed)
 
 static int failures = 0;
@@ -33,13 +33,20 @@ static void checkText(const std::string& what, const std::string& got, const std
 	}
 }
 
-// Adds one location to a hand-filled server, like the config parser would.
-static void addLocation(ServerConfig& server, const std::string& path, const std::string& root)
+// One location, like the config parser would fill it.
+// The path is written without a final '/', as the C2 contract says.
+static LocationConfig makeLocation(const std::string& path, const std::string& root)
 {
 	LocationConfig loc;
 	loc.path = path;
 	loc.root = root;
-	server.locations.push_back(loc);
+	return loc;
+}
+
+// Adds one location to a hand-filled server.
+static void addLocation(ServerConfig& server, const std::string& path, const std::string& root)
+{
+	server.locations.push_back(makeLocation(path, root));
 }
 
 // The path of the location that matchLocation picks, or "none" if it picks nothing.
@@ -85,6 +92,7 @@ static void testMatchLocation()
 	ServerConfig noRoot;
 	addLocation(noRoot, "/images", "www/img");
 	checkText("/index.html -> none", matchedPath("/index.html", noRoot), "none");
+
 	// The last folder only starts like a longer location: the shorter one wins.
 	ServerConfig nested;
 	addLocation(nested, "/a", "www/a");
@@ -96,10 +104,68 @@ static void testMatchLocation()
 	checkText("/ -> /", matchedPath("/", onlyRoot), "/");
 }
 
+static void testRootFor()
+{
+	ServerConfig server;
+	server.root = "www/site-a";
+	checkText("own root", rootFor(makeLocation("/recipes", "/home/lucho/recipes"), server), "/home/lucho/recipes");
+	checkText("no root: the server's", rootFor(makeLocation("/docs", ""), server), "www/site-a");
+
+	// Never empty: an empty root would turn "/etc/passwd" into an absolute path.
+	ServerConfig emptyServer;
+	emptyServer.root = "";
+	checkText("no root anywhere: .", rootFor(makeLocation("/docs", ""), emptyServer), ".");
+}
+
+static void testResolvePath()
+{
+	ServerConfig server;
+	server.root = "www/site-a";
+
+	// The subject's example: the location's prefix is replaced by its root.
+	LocationConfig kapouet = makeLocation("/kapouet", "/tmp/www");
+	checkText("subject: /kapouet/pouic/toto/pouet",
+		resolvePath("/kapouet/pouic/toto/pouet", kapouet, server), "/tmp/www/pouic/toto/pouet");
+
+	LocationConfig recipes = makeLocation("/recipes", "/home/lucho/recipes");
+	checkText("/recipes/tortilla.html",
+		resolvePath("/recipes/tortilla.html", recipes, server), "/home/lucho/recipes/tortilla.html");
+	checkText("/recipes: the folder itself",
+		resolvePath("/recipes", recipes, server), "/home/lucho/recipes");
+	checkText("/recipes/: the folder, with its '/'",
+		resolvePath("/recipes/", recipes, server), "/home/lucho/recipes/");
+
+	LocationConfig slashRoot = makeLocation("/recipes", "/home/lucho/recipes/");
+	checkText("root ending in '/': no '//'",
+		resolvePath("/recipes/tortilla.html", slashRoot, server), "/home/lucho/recipes/tortilla.html");
+
+	LocationConfig site = makeLocation("/", "www/site-a");
+	checkText("location /: nothing removed",
+		resolvePath("/index.html", site, server), "www/site-a/index.html");
+	checkText("location /, path /",
+		resolvePath("/", site, server), "www/site-a/");
+
+	LocationConfig diskRoot = makeLocation("/x", "/");
+	checkText("root /: no '//'", resolvePath("/x/etc", diskRoot, server), "/etc");
+
+	// No root of its own: the whole path goes after the server's root, like NGINX.
+	LocationConfig uploads = makeLocation("/uploads", "");
+	checkText("no own root: whole path",
+		resolvePath("/uploads/a.txt", uploads, server), "www/site-a/uploads/a.txt");
+
+	// Both roots empty: never the root of the disk.
+	ServerConfig emptyServer;
+	emptyServer.root = "";
+	checkText("no root anywhere: not /etc/passwd",
+		resolvePath("/etc/passwd", makeLocation("/", ""), emptyServer), "./etc/passwd");
+}
+
 int main()
 {
 	testMatchesWholeFolder();
 	testMatchLocation();
+	testRootFor();
+	testResolvePath();
 	if (failures > 0)
 	{
 		std::cout << failures << " failed\n";

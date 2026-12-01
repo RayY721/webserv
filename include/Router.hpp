@@ -5,8 +5,21 @@
 
 #include "ServerConfig.hpp"
 
+// B6a: find the location of a request path and the file it points to.
+// The path must come from the request parser: it is already cleaned
+// (%XX decoded, no "..", no "//"), so it always starts with '/'.
+
 // True if path is inside the folder locPath (whole folders only).
 bool matchesWholeFolder(const std::string& path, const std::string& locPath);
+
+// Returns the longest location that contains path as a whole folder,
+// or nullptr if none does.
 const LocationConfig* matchLocation(const std::string& path, const ServerConfig& server);
+
+// The root for a location: its own, or the server's if it has none.
+std::string rootFor(const LocationConfig& loc, const ServerConfig& server);
+
+// The file on disk for this path: the location's prefix is replaced by its root.
+std::string resolvePath(const std::string& path, const LocationConfig& loc, const ServerConfig& server);
 
 #endif
