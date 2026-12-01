@@ -23,8 +23,10 @@ int main(int argc, char **argv)
 	// TODO: C4a: replace with the parsed config. Hard-coded for A3.
 	ServerConfig s1;
 	s1.listen.emplace_back("127.0.0.1", 8080);
+	s1.root = "www/site-a";
 	ServerConfig s2;
 	s2.listen.emplace_back("127.0.0.1", 8081);
+	s2.root = "www/site-b";
 
 	std::vector<ServerConfig> servers;
 	servers.push_back(s1);

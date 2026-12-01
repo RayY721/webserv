@@ -10,6 +10,9 @@
 #include <cerrno>
 #include <unistd.h>
 #include <exception>
+#include "RequestParser.hpp"
+#include "RequestHandler.hpp"
+#include "ResponseWriter.hpp"
 
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 {
@@ -76,14 +79,9 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			Client &client = cit->second;
 			try
 			{
-				if (fds[i].revents & POLLHUP || fds[i].revents & POLLERR)
-				{
-					clients.erase(cit);
-					continue;
-				}
-
 				if (fds[i].revents & POLLIN)
 				{
+					int errorStatus = 0;
 					char tmp[4096];
 					ssize_t n = recv(fds[i].fd, tmp, sizeof(tmp), 0);
 					if (n <= 0)
@@ -92,7 +90,39 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						continue;
 					}
 					client.readBuffer.append(tmp, n);
+					ParseStatus status = parseRequestHead(client.readBuffer, client.request, errorStatus);
+					if (status == ParseStatus::Done)
+					{
+						client.writeBuffer = serializeResponse(handleRequest(client.request, *client.server));
+						client.state = ClientState::WritingResponse;
+					}
+					else if (status == ParseStatus::Error)
+					{
+						client.writeBuffer = serializeResponse(errorResponse(errorStatus, *client.server));
+						client.state = ClientState::WritingResponse;
+					}
 					client.touch();
+				}
+				if (fds[i].revents & POLLOUT)
+				{
+					ssize_t n = send(fds[i].fd, client.writeBuffer.data() + client.bytesSent, client.writeBuffer.size() - client.bytesSent, 0);
+					if (n <= 0)
+					{
+						clients.erase(cit);
+						continue;
+					}
+					client.bytesSent += n;
+					client.touch();
+					if (client.bytesSent == client.writeBuffer.size())
+					{
+						clients.erase(cit);
+						continue;
+					}
+				}
+				if ((fds[i].revents & (POLLHUP | POLLERR)) && !(fds[i].revents & (POLLIN | POLLOUT)))
+				{
+					clients.erase(cit);
+					continue;
 				}
 			}
 			catch (const std::exception &e)
