@@ -19,7 +19,9 @@ const LocationConfig* matchLocation(const std::string& path, const ServerConfig&
 // The root for a location: its own, or the server's if it has none.
 std::string rootFor(const LocationConfig& loc, const ServerConfig& server);
 
-// The file on disk for this path: the location's prefix is replaced by its root.
+// The file on disk for this path: if the location has its own root, its prefix is
+// replaced by that root; if not, the whole path goes after the server's root.
+// loc must be the one matchLocation returned for this path.
 std::string resolvePath(const std::string& path, const LocationConfig& loc, const ServerConfig& server);
 
 #endif

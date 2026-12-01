@@ -80,8 +80,8 @@ std::string resolvePath(const std::string& path, const LocationConfig& loc, cons
 	if (rest.empty())
 		return root;
 
-	// rest starts with '/', so remove the root's last '/' to avoid "//".
-	if (!root.empty() && root.back() == '/')
+	// rest starts with '/', so remove every '/' at the end of root to avoid "//".
+	while (!root.empty() && root.back() == '/')
 		root.pop_back();
 	return root + rest;
 }
