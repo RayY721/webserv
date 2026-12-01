@@ -90,6 +90,18 @@ static bool isScheme(const std::string& text)
 	return true;
 }
 
+// The name of a host is the part before the port (before the first ':'), without one '.'
+// at the end: "a.:80" -> "a". NGINX refuses a host whose name is empty: ":80", ".", ".:80".
+static bool hasEmptyName(const std::string& host)
+{
+	if (!host.empty() && host[0] == '[')
+		return false;	// "[::1]": the ':' inside the brackets are not a port.
+	std::string name = host.substr(0, host.find(':'));
+	if (!name.empty() && name.back() == '.')
+		name.pop_back();
+	return name.empty();
+}
+
 // The host of a full URL, with its port if there is one, as NGINX accepts it:
 // a name ("a.b-c") or an address in brackets ("[::1]"), then maybe ':' and digits ("a:80").
 static bool isUrlHost(const std::string& text)
@@ -111,7 +123,7 @@ static bool isUrlHost(const std::string& text)
 		while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i]))
 				|| text[i] == '.' || text[i] == '-'))
 			i++;
-		if (i == 0 || text.substr(0, i).find("..") != std::string::npos)
+		if (hasEmptyName(text) || text.substr(0, i).find("..") != std::string::npos)
 			return false;
 	}
 	if (i == text.size())
@@ -232,13 +244,14 @@ static std::string toLower(std::string text)
 	return text;
 }
 
-// Removes the spaces and tabs at both ends: "  localhost " -> "localhost"
+// Removes the spaces at both ends: "  localhost " -> "localhost".
+// Tabs stay, like NGINX: "Host:<tab>a" keeps its tab, and the Host check refuses it.
 static std::string trim(const std::string& text)
 {
-	std::size_t first = text.find_first_not_of(" \t");
+	std::size_t first = text.find_first_not_of(' ');
 	if (first == std::string::npos)
 		return "";
-	std::size_t last = text.find_last_not_of(" \t");
+	std::size_t last = text.find_last_not_of(' ');
 	return text.substr(first, last - first + 1);
 }
 
@@ -287,13 +300,29 @@ static bool parseHeaderLine(const std::string& line, Request& req)
 	return true;
 }
 
-// A Host value NGINX refuses with 400: empty, ".", with a space or a control character
-// (a tab included), with a '/', or with "..".
+// A Host value NGINX refuses with 400: an empty name (":80", ".", ".:80"), a space or a
+// control character (a tab included), a '/', or "..".
 static bool isBadHost(const std::string& host)
 {
-	return host.empty() || host == "." || host.find(' ') != std::string::npos
+	return hasEmptyName(host) || host.find(' ') != std::string::npos
 		|| hasControlChar(host) || host.find('/') != std::string::npos
 		|| host.find("..") != std::string::npos;
+}
+
+// A Content-Length NGINX accepts: only digits ("05" is fine), and not more than
+// 9223372036854775807, the largest number a long long can hold.
+static bool isContentLength(const std::string& value)
+{
+	if (!isDigits(value))
+		return false;
+	std::size_t firstDigit = value.find_first_not_of('0');
+	if (firstDigit == std::string::npos)
+		return true;	// Only zeros: it is 0.
+	std::string number = value.substr(firstDigit);
+	const std::string max = "9223372036854775807";
+	if (number.size() != max.size())
+		return number.size() < max.size();
+	return number <= max;	// Same number of digits: comparing the text compares the numbers.
 }
 
 ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus)
@@ -378,6 +407,15 @@ ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus
 	// 3. Host: required from HTTP/1.1 on (HTTP/1.0 does not need it), and never invalid.
 	bool hasHost = parsed.headers.count("host") > 0;
 	if ((!hasHost && parsed.version != "HTTP/1.0") || (hasHost && isBadHost(parsed.headers.at("host"))))
+	{
+		errorStatus = 400;
+		return ParseStatus::Error;
+	}
+
+	// Content-Length, if there is one, must be a number NGINX accepts. Like NGINX, this is
+	// checked for every method (a GET too) and before the 405.
+	if (parsed.headers.count("content-length") > 0
+		&& !isContentLength(parsed.headers.at("content-length")))
 	{
 		errorStatus = 400;
 		return ParseStatus::Error;
