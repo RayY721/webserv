@@ -16,8 +16,13 @@ struct Request
 	// Starts as Unknown, like an int that starts at 0, until the parser reads the method.
 	Method method = Method::Unknown;
 
-	// What the client asks for, without the part after '?'.
+	// What the client asks for, without the part after '?', cleaned like NGINX:
+	// %XX decoded, "." and ".." resolved, "//" merged ("/a/./b/../%63" -> "/a/c").
 	std::string path;
+
+	// The target exactly as the client sent it, from the path on ("/a/../b%20c?x=1").
+	// Kept for CGI (REQUEST_URI), like NGINX's $request_uri. Never cleaned.
+	std::string target;
 
 	// The part after '?', without the '?'. Empty if there is no '?'.
 	std::string query;

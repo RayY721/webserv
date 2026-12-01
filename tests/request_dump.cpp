@@ -10,6 +10,27 @@
 
 #include "RequestParser.hpp"
 
+// The text with each control character written as \xNN, so a decoded "\n" in the path
+// does not break the one-line-per-field output.
+static std::string visible(const std::string& text)
+{
+	std::string out;
+	const char *hex = "0123456789abcdef";
+	for (char c : text)
+	{
+		unsigned char u = static_cast<unsigned char>(c);
+		if (u < 32 || u == 127)
+		{
+			out += "\\x";
+			out += hex[u / 16];
+			out += hex[u % 16];
+		}
+		else
+			out += c;
+	}
+	return out;
+}
+
 static const char *methodName(Method method)
 {
 	switch (method)
@@ -54,7 +75,8 @@ int main(int argc, char **argv)
 	{
 		std::cout << "done\n";
 		std::cout << "method " << methodName(req.method) << '\n';
-		std::cout << "path " << req.path << '\n';
+		std::cout << "path " << visible(req.path) << '\n';
+		std::cout << "target " << visible(req.target) << '\n';
 		std::cout << "query " << req.query << '\n';
 		std::cout << "version " << req.version << '\n';
 		std::map<std::string, std::string>::const_iterator it;

@@ -27,6 +27,7 @@ def test_good_request_is_split_into_its_parts():
         "done",
         "method Get",
         "path /a",
+		"target /a?x=1",
         "query x=1",
         "version HTTP/1.1",
         "header host: localhost",
@@ -86,6 +87,27 @@ def test_path_and_query_like_nginx():
         lines = parse(b"GET " + target + b" HTTP/1.1\r\nHost: a\r\n\r\n")
         assert f"path {path}" in lines and f"query {query}" in lines, target
 
+def test_path_is_cleaned_like_nginx():
+    for target, path in [
+        (b"/a/./b", "/a/b"),
+        (b"/a/../b", "/b"),
+        (b"/a/b/..", "/a/"),           # ends in "..": keeps a '/' at the end
+        (b"/a/.", "/a/"),
+        (b"//a//b", "/a/b"),           # repeated slashes are merged
+        (b"/%61%2Fb", "/a/b"),         # %XX decoded, %2F counts as '/'
+        (b"/a/%2e%2e/b", "/b"),        # ".." also when encoded
+        (b"/%2525", "/%25"),           # decoded only once
+        (b"/...", "/..."),             # a normal name
+        (b"/a?x=1", "/a"),
+    ]:
+        lines = parse(b"GET " + target + b" HTTP/1.1\r\nHost: a\r\n\r\n")
+        assert f"path {path}" in lines, target
+
+def test_target_is_kept_as_sent():
+    lines = parse(b"GET /a/../b%20c?x=1#f HTTP/1.1\r\nHost: a\r\n\r\n")
+    assert "path /b c" in lines and "query x=1" in lines and "target /a/../b%20c?x=1#f" in lines
+    lines = parse(b"GET http://h?q HTTP/1.1\r\nHost: a\r\n\r\n")
+    assert "path /" in lines and "query q" in lines and "target ?q" in lines
 
 def test_version_is_kept_as_1_0_or_1_1():
     assert "version HTTP/1.0" in parse(b"GET / HTTP/1.00\r\n\r\n")
@@ -134,6 +156,12 @@ def test_400():
 		b"GET / HTTP/1.1\r\nHost: :80\r\n\r\n",              # empty name before the port
         b"GET / HTTP/1.1\r\nHost: .:80\r\n\r\n",             # "." without its '.' is empty
         b"GET http://./ HTTP/1.1\r\nHost: a\r\n\r\n",         # the same in a full URL
+		b"GET /../x HTTP/1.1\r\nHost: a\r\n\r\n",             # goes above the root
+        b"GET /a/../../x HTTP/1.1\r\nHost: a\r\n\r\n",
+        b"GET /%2e%2e/x HTTP/1.1\r\nHost: a\r\n\r\n",         # ".." encoded
+        b"GET /%zz HTTP/1.1\r\nHost: a\r\n\r\n",              # bad % escape
+        b"GET /%4 HTTP/1.1\r\nHost: a\r\n\r\n",
+        b"GET /%00 HTTP/1.1\r\nHost: a\r\n\r\n",              # %00
     ]:
         assert parse(raw) == ["error 400"], raw
 
@@ -145,9 +173,12 @@ def test_414():
 def test_505():
     assert parse(b"GET / HTTP/2.0\r\nHost: a\r\n\r\n") == ["error 505"]
     assert parse(b"GET / HTTP/2.0\r\nbroken\r\n\r\n") == ["error 505"]   # before the headers
+    assert parse(b"GET /../x HTTP/2.0\r\nHost: a\r\n\r\n") == ["error 505"]   # before the path
+    assert parse(b"GET http://a..b/ HTTP/2.0\r\nHost: a\r\n\r\n") == ["error 505"]  # and the URL host name
 
 
 def test_405():
     assert parse(b"FOO / HTTP/1.1\r\nHost: a\r\n\r\n") == ["error 405"]
     assert parse(b"FOO / HTTP/1.1\r\n\r\n") == ["error 400"]             # Host is checked first
     assert parse(b"FOO / HTTP/1.1\r\nHost: a\r\nContent-Length: abc\r\n\r\n") == ["error 400"]  # and Content-Length
+    assert parse(b"FOO /../x HTTP/1.1\r\nHost: a\r\n\r\n") == ["error 400"]  # and the path
