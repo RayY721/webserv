@@ -24,3 +24,23 @@ bool matchesWholeFolder(const std::string& path, const std::string& locPath)
 		return true;
 	return false;
 }
+// Returns the location for this path: the longest one that matches.
+// nullptr only if no location matches. That can't happen with a config from
+// the parser (it always adds "location /"), but it can with a hand-filled one.
+const LocationConfig* matchLocation(const std::string& path, const ServerConfig& server)
+{
+	const LocationConfig* best = nullptr;
+
+	for (std::size_t i = 0; i < server.locations.size(); i++)
+	{
+		const LocationConfig* loc = &server.locations[i];
+		if (matchesWholeFolder(path, loc->path))
+		{
+			if (best == nullptr)
+				best = loc;
+			else if (loc->path.size() > best->path.size())
+				best = loc;
+		}
+	}
+	return best;
+}
