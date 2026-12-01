@@ -14,9 +14,11 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 
 	std::string file = resolvePath(req.path, *loc, server);
 
+	// Plain text, not HTML: the path comes from the client, and in an HTML page
+	// a path like "/<script>...</script>" would run in the browser (XSS).
 	Response response;
 	response.status = 200;
-	response.headers["Content-Type"] = "text/html";
+	response.headers["Content-Type"] = "text/plain";
 	response.body = "<html><body><h1>webserv is alive</h1>";
 	response.body += "<p>location: " + loc->path + "</p>";
 	response.body += "<p>file: " + file + "</p>";
