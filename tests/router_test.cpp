@@ -2,6 +2,7 @@
 #include <string>
 
 #include "Router.hpp"
+#include "RequestParser.hpp"
 
 // Test for B6a, without network: calls the router functions with
 // hand-written paths and configs, and checks every answer.
@@ -160,12 +161,54 @@ static void testResolvePath()
 		resolvePath("/etc/passwd", makeLocation("/", ""), emptyServer), "./etc/passwd");
 }
 
+// Sends a request through the real request parser and then the router,
+// like the server will. Returns the file on disk, or "error N" if the
+// parser rejects the request.
+static std::string fileFor(const std::string& target, const ServerConfig& server)
+{
+	std::string buffer = "GET " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+	Request req;
+	int errorStatus = 0;
+	ParseStatus status = parseRequestHead(buffer, req, errorStatus);
+	if (status != ParseStatus::Done)
+		return "error " + std::to_string(errorStatus);
+
+	const LocationConfig* loc = matchLocation(req.path, server);
+	if (loc == nullptr)
+		return "none";
+	return resolvePath(req.path, *loc, server);
+}
+
+// B6a's Done when: a URI with "../" never resolves outside the root.
+// The parser cleans the path first, so the router only sees where it really points.
+static void testWithParser()
+{
+	ServerConfig server;
+	server.root = "www/site-a";
+	addLocation(server, "/", "");
+	addLocation(server, "/images", "www/img");
+
+	checkText("/images/../secret leaves /images",
+		fileFor("/images/../secret", server), "www/site-a/secret");
+	checkText("/images/%2e%2e/secret leaves /images",
+		fileFor("/images/%2e%2e/secret", server), "www/site-a/secret");
+	checkText("/images/./cats//1.png is cleaned",
+		fileFor("/images/./cats//1.png", server), "www/img/cats/1.png");
+	checkText("the query is not part of the file",
+		fileFor("/images/a.png?x=1", server), "www/img/a.png");
+	checkText("/../etc/passwd is refused",
+		fileFor("/../etc/passwd", server), "error 400");
+	checkText("/images/../../etc/passwd is refused",
+		fileFor("/images/../../etc/passwd", server), "error 400");
+}
+
 int main()
 {
 	testMatchesWholeFolder();
 	testMatchLocation();
 	testRootFor();
 	testResolvePath();
+	testWithParser();
 	if (failures > 0)
 	{
 		std::cout << failures << " failed\n";
