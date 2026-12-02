@@ -23,9 +23,9 @@
 //   config error.
 // - Every cgi key starts with '.' and contains at least one character after
 //   it (".py"); B matches it against the script name's extension, dot included.
-// - Relative root, upload_store and cgi executable paths must be resolved
-//   against the config file directory before runtime use; absolute paths stay
-//   absolute. The parser currently stores paths as written (see ConfigParser.hpp).
+// - root, upload_store and cgi executable paths are stored as written. A
+//   relative path is relative to the folder webserv is started from, so it
+//   must not be used after a chdir.
 class LocationConfig
 {
 public:

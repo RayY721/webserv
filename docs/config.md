@@ -14,11 +14,11 @@ or be tested yet.
 ```text
 server {
     listen 127.0.0.1:8080;
-    root ../www/site-a;
+    root www/site-a;
 
     location /uploads {
         methods GET POST DELETE;
-        upload_store ../www/uploads;
+        upload_store www/uploads;
     }
 }
 ```
@@ -28,7 +28,8 @@ Proposed grammar: a file contains one or more `server { ... }` blocks. A
 blocks. A directive ends with `;`. Braces and semicolons are separate tokens;
 spaces and newlines separate words. `#` starts a comment that ends at the next
 newline. The sample uses simple paths without spaces or quoting. Relative
-filesystem paths use the config file directory, as specified below.
+filesystem paths are relative to the folder webserv is started from (the
+repo root), as specified below.
 
 The program may receive a config path as `./webserv <path>`. C proposes
 `conf/default.conf` when no argument is supplied (see question 15).
@@ -42,14 +43,14 @@ The table is a quick reference; the detailed rules and remaining decisions are r
 | Directive | Scope and syntax | Intended meaning | Default | Example |
 | --- | --- | --- | --- | --- |
 | `listen` | `server`: `listen <IPv4-address-or-localhost>:<port>;` or `listen <port>;` | Open an IPv4 listener; a bare port means `0.0.0.0:<port>`. A server may have several nonconflicting listeners. | Required in every server; no default listener. | `listen 127.0.0.1:8080;` |
-| `root` | `server` or `location`: `root <directory>;` | Directory from which static URL paths are resolved. A location value overrides the server value. | Server: `.` (config file directory). Location: inherit server root. | `root ../www/site-a;` |
+| `root` | `server` or `location`: `root <directory>;` | Directory from which static URL paths are resolved. A location value overrides the server value. | Server: `.` (the folder webserv is started from). Location: inherit server root. | `root www/site-a;` |
 | `index` | `server` or `location`: `index <filename>;` | File to try when the mapped URL is a directory. | Server: `index.html`. Location: inherit server index. | `index index.html;` |
-| `error_page` | `server`: `error_page <status> <file>;` | Custom response file for that HTTP error status; otherwise use a built-in page. May repeat for different statuses. | Unset: use the built-in error page for that status. | `error_page 404 ../www/errors/404.html;` |
+| `error_page` | `server`: `error_page <status> <file>;` | Custom response file for that HTTP error status; otherwise use a built-in page. May repeat for different statuses. | Unset: use the built-in error page for that status. | `error_page 404 www/errors/404.html;` |
 | `client_max_body_size` | `server`: `client_max_body_size <size>;` | Reject a request body larger than this many bytes. `<size>` is a byte count, optionally followed by `k`/`K` (×1024) or `m`/`M` (×1048576), as in NGINX. | 1048576 bytes (1 MiB) per server. | `client_max_body_size 1048576;` |
 | `methods` | `location`: `methods <method>...;` | Allow the listed methods on this route. Only uppercase `GET`, `POST`, `DELETE` are valid; anything else is a config error. At minimum, the project must support GET, POST and DELETE somewhere. | `GET` only. | `methods GET POST DELETE;` |
 | `autoindex` | `location`: `autoindex on\|off;` | Enable or disable a directory listing when no index file applies. | `off`. | `autoindex off;` |
 | `return` | `location`: `return <3xx-status> <target>;` | Redirect requests matching this route. | Unset: no redirect. | `return 301 /new;` |
-| `upload_store` | `location`: `upload_store <directory>;` | Permit uploads on this route and save files in this directory. | Unset: uploads disabled. | `upload_store ../www/uploads;` |
+| `upload_store` | `location`: `upload_store <directory>;` | Permit uploads on this route and save files in this directory. | Unset: uploads disabled. | `upload_store www/uploads;` |
 | `cgi` | `location`: `cgi <extension> <executable>;` | Run matching script files through the named CGI executable. | Unset: CGI disabled. | `cgi .py /usr/bin/python3;` |
 
 `conf/default.conf` is an illustrative proposal. It shows all ten directives,
@@ -72,7 +73,7 @@ written. They describe intended behavior, not tested implementation.
   to `unsigned short`. C stores host and port; A resolves them with
   `getaddrinfo` using `AF_INET` and `AI_PASSIVE`.
 - Every server must contain at least one explicit `listen`. C rejects a
-  missing listener with `path:line: server block has no listen directive`,
+  missing listener with `path: line N: server block has no listen directive`,
   using the server block opening line. There is no fallback listener.
 - A server may have multiple listeners. A resolved address/port collision
   anywhere in the file is a config error; a wildcard listener conflicts with
@@ -130,20 +131,18 @@ written. They describe intended behavior, not tested implementation.
 
 ### C — parser and configuration (questions 11–16)
 
-- **Decided:** Resolve relative `root`, `error_page`, `upload_store`, and
-  CGI executable paths against the directory containing the config file.
-  Absolute paths stay absolute. Resolve the selected config path to a stable
-  absolute location before interpreting its contents. The default server
-  `root` of `.` also means the config file directory, not the launch directory.
-  For `/project/conf/default.conf`, `root .` means `/project/conf`, while
-  `root ../www/site-a` means `/project/www/site-a`. The sample uses these
-  config-relative paths. `index` is a filename within the mapped request
-  directory, and redirect targets are URLs, not config-relative file paths.
-  Preserve original values and source lines for diagnostics. Required demo
-  assets and their startup availability checks remain later implementation work.
-  **Current implementation status (C4b):** the parser currently stores paths
-  as written; resolving them against the config file directory is still to be
-  done, before any runtime code uses them.
+- **Decided (C5, replaces the earlier config-directory rule):** relative
+  `root`, `error_page`, `upload_store`, and CGI executable paths are relative
+  to the folder webserv is started from, as with any relative path in a
+  program. The parser stores every path exactly as written and does no
+  resolution: the config-directory rule would need `getcwd`/`realpath` to give
+  a stable path, and neither is authorized. Absolute paths stay absolute. The
+  default server `root` of `.` means the launch folder. `conf/default.conf`
+  uses paths such as `www/site-a`, so webserv must be started from the repo
+  root. `index` is a filename within the mapped request directory, and
+  redirect targets are URLs, not file paths. Because the paths are relative
+  to the launch folder, CGI code must not use one after `chdir`. Demo assets
+  and startup availability checks remain later implementation work.
 - **Decided (C4b):** a location path must start with `/`, and two locations
   with the same normalized path in one server are a config error (the same
   path in different servers is fine). A default `location /` is added only if
@@ -162,8 +161,8 @@ written. They describe intended behavior, not tested implementation.
   or misplaced directives, wrong argument counts, malformed values, unmatched
   braces, duplicate single-value directives, and duplicate keyed entries.
   Permit repeated `listen`, and distinct `error_page` status codes and `cgi`
-  extensions. Require at least one server block; report `path:line: reason`
-  and exit non-zero on a config error. **Decided:** each server must have
+  extensions. Require at least one server block; report
+  `webserv: <path>: line N: <reason>` on stderr and exit non-zero on a config error. **Decided:** each server must have
   an explicit `listen`; reject an empty or listener-less block instead of
   adding a fallback. A then performs the resolved endpoint checks in A8
   before any bind; bind failures still require cleanup and a non-zero exit.
@@ -172,7 +171,7 @@ written. They describe intended behavior, not tested implementation.
   document that paths and targets cannot contain spaces.
 - **Decided:** With no argument, load `conf/default.conf`; an explicit
   argument selects another config file. Missing/unreadable config is a
-  startup error.
+  startup error (`webserv: cannot read config file '<path>'`, exit 1).
 - **Decided:** Demo files and directories (sample sites, error page, upload
   directory, CGI script) are later work and do not block this format. Owners
   are still to be named (see **Still open**).
@@ -264,8 +263,9 @@ The original questions are kept below for reference; each is answered in
 11. Are paths resolved relative to the config file's directory, the process's
     working directory, or required to be absolute? Must paths exist at startup?
 
-    **Decided:** Use the config file directory for relative filesystem
-    paths, including the default `root .`; absolute paths stay absolute.
+    **Decided (C5):** Relative paths are relative to the folder webserv is
+    started from, including the default `root .`; absolute paths stay
+    absolute. (This replaces the earlier config-directory rule.)
     Demo assets and availability checks remain later implementation work.
 12. Should sizes be decimal byte counts only, or also units such as `1M`?
     What is the default body-size limit if the directive is absent?
@@ -278,7 +278,7 @@ The original questions are kept below for reference; each is answered in
     error with a line number if the team agrees.
 
     **Decided (missing listen):** Every server requires an explicit
-    `listen`. Report `path:line: server block has no listen directive` and
+    `listen`. Report `path: line N: server block has no listen directive` and
     exit non-zero; do not insert a default listener.
 14. Are comments, quoted paths containing spaces, and escaping needed now?
     The sample uses only `#` comments and unquoted paths.
@@ -292,7 +292,7 @@ The original questions are kept below for reference; each is answered in
 
 - [x] A's listener and server-selection answers are adopted.
 - [x] B's route and response answers are adopted, including the upload filename and overwrite rules.
-- [x] C1's defaults, config-relative paths, and explicit-`listen` rule are decided; the document and illustrative config reflect them.
+- [x] C1's defaults, launch-folder-relative paths (C5), and explicit-`listen` rule are decided; the document and illustrative config reflect them.
 - [x] The C2 structure agreements from #26 are decided (path normalization, default `location /`, `Method` enum, immutable configs, `CgiProcess` ownership and clock).
 - [x] All ten directives have decided syntax, scope, defaults, and an example.
 - [ ] Still-open items (URL decoding of upload filenames, demo-asset owners) are decided.
