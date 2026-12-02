@@ -19,10 +19,9 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	Response response;
 	response.status = 200;
 	response.headers["Content-Type"] = "text/plain";
-	response.body = "<html><body><h1>webserv is alive</h1>";
-	response.body += "<p>location: " + loc->path + "</p>";
-	response.body += "<p>file: " + file + "</p>";
-	response.body += "</body></html>\n";
+	response.body = "webserv is alive\n";
+	response.body += "location: " + loc->path + "\n";
+	response.body += "file: " + file + "\n";
 	return response;
 }
 
