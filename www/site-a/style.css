@@ -1,0 +1,20 @@
+body {
+	margin: 0;
+	font-family: Helvetica, Arial, sans-serif;
+	background: #eff6ff;
+	color: #1e3a8a;
+}
+
+header {
+	padding: 2rem;
+	background: #2563eb;
+	color: #ffffff;
+}
+
+main {
+	padding: 2rem;
+}
+
+a {
+	color: #1d4ed8;
+}
