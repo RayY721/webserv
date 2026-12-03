@@ -20,6 +20,6 @@ make && python3 tests/run_all.py   # run all tests
 
 - Before using a system call or library, or for any question about required behavior: `webserv.md` (the subject summary and the authorized functions).
 - Before touching config parsing, listeners, route matching, uploads, redirects, or CGI selection: `docs/config.md`. It is the agreed contract between modules A, B and C (directive syntax and defaults, error handling, route and upload rules). Its "Decisions" section is final; don't silently deviate from it, and check "Still open" before choosing something yourself.
-- `conf/default.conf` is the example config and the default when `./webserv` gets no argument. Relative paths in a config resolve against the config file's directory, not the working directory. The `www/` and `cgi-bin/` files it references don't exist yet.
+- `conf/default.conf` is the example config and the default when `./webserv` gets no argument. Relative paths in a config are relative to the folder webserv is started from (run it from the repo root). The `www/` and `cgi-bin/` files it references don't exist yet.
 - Before writing or changing a test: `tests/README.md`.
 - Before changing a module interface: the comments in its header in `include/`. They define the contract between modules (A = event loop, B = HTTP, C = config/CGI, X = infrastructure). Keep them in sync with the code.

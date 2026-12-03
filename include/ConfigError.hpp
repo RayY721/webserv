@@ -5,7 +5,8 @@
 #include <string>
 
 // The single error type of the config layer. The lexer and the parser throw it
-// with the line of the offending token; main (C5) prints "path:line: reason".
+// with the line of the offending token; main prints
+// "webserv: <path>: line N: <reason>".
 class ConfigError : public std::runtime_error
 {
 public:

@@ -26,9 +26,8 @@ struct ListenAddress
 // Parser obligations:
 // - listen starts empty; the parser must reject a server block without an
 //   explicit listen directive. It must not insert a fallback listener.
-// - Relative root (including the default ".") and error_page paths are
-//   resolved against the config file directory before handing configs to
-//   runtime code. Absolute paths stay absolute.
+// - root (including the default ".") and error_page paths are stored as
+//   written. A relative path is relative to the folder webserv is started from.
 // - If no location has path "/", the parser appends a default LocationConfig
 //   (path "/", empty root/index so it uses the server's values, GET only).
 //   Every URI then matches at least one location.
