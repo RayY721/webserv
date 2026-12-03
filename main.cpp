@@ -20,8 +20,6 @@ int main(int argc, char **argv)
 	if (argc == 2)
 		configPath = argv[1];
 
-	std::cout << "webserv: using " << configPath << std::endl;
-
 	std::vector<ServerConfig> servers;
 	try
 	{
@@ -38,6 +36,8 @@ int main(int argc, char **argv)
 		std::cerr << "webserv: " << e.what() << std::endl;
 		return 1;
 	}
+
+	std::cout << "webserv: using " << configPath << std::endl;
 
 	std::map<int, const ServerConfig*> listeners;
 	try
