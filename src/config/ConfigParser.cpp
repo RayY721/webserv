@@ -2,9 +2,14 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <set>
+#include <stdexcept>
 #include <string>
+
+#include <sys/stat.h>
 
 #include "ConfigError.hpp"
 
@@ -333,4 +338,21 @@ std::vector<ServerConfig> parseConfig(const std::vector<Token> &tokens)
 	if (servers.empty())
 		throw ConfigError(lastLine(tokens), "no server block");
 	return servers;
+}
+
+std::vector<ServerConfig> loadConfig(const std::string &path)
+{
+	// Reject non-regular files before opening: a FIFO could block waiting for a writer.
+	struct stat info;
+	if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+		throw std::runtime_error("cannot read config file '" + path + "'");
+	std::ifstream file(path.c_str());
+	if (!file)
+		throw std::runtime_error("cannot read config file '" + path + "'");
+	std::istreambuf_iterator<char> begin(file);
+	std::istreambuf_iterator<char> end;
+	std::string content(begin, end);
+	if (file.bad())
+		throw std::runtime_error("cannot read config file '" + path + "'");
+	return parseConfig(tokenize(content));
 }

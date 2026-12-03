@@ -1,4 +1,5 @@
 #include "EventLoop.hpp"
+#include <chrono>
 #include "Client.hpp"
 #include <poll.h>
 #include <csignal>
@@ -13,6 +14,47 @@
 #include "RequestParser.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseWriter.hpp"
+
+static const int kPollTickMs = 1000;
+static const std::chrono::seconds kIdleLimit(60);
+
+static void closeIdleClients(std::map<int, Client> &clients)
+{
+	for (auto it = clients.begin(); it !=clients.end();)
+	{
+		try
+		{
+			Client &client = it->second;
+			if (!client.isIdleLongerThan(kIdleLimit))
+			{
+				++it;
+				continue;
+			}
+			if ((client.state == ClientState::ReadingRequest && client.readBuffer.empty()) || client.state == ClientState::WritingResponse)
+			{
+				it = clients.erase(it);
+			}
+			else if (client.state == ClientState::ReadingRequest && !client.readBuffer.empty())
+			{
+				client.writeBuffer = serializeResponse(errorResponse(408, *client.server));
+				client.state = ClientState::WritingResponse;
+				client.touch();
+				++it;
+			}
+			else
+				++it;
+		}
+		catch (const std::exception &e)
+		{
+			std::cerr << "idle client " << it->first << ": " << e.what() << std::endl;
+			it = clients.erase(it);
+		}
+		catch(...)
+		{
+			it = clients.erase(it);
+		}
+	}
+}
 
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 {
@@ -36,7 +78,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			continue;
 		}
 
-		int ready = poll(fds.data(), fds.size(), -1); // No timeout until A6 (idle clients).
+		int ready = poll(fds.data(), fds.size(), kPollTickMs);
 		if (ready == -1)
 		{
 			std::cerr << "poll: " << std::strerror(errno) << std::endl;
@@ -135,5 +177,6 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 				clients.erase(cit);
 			}
 		}
+		closeIdleClients(clients);
 	}
 }
