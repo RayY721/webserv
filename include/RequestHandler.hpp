@@ -7,7 +7,8 @@
 
 // What A (A5) calls when parseRequestHead says Done: the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
-// For now it always answers a small page; B6 will find and send the real file.
+// Sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
+// A folder still gets a small temporary page until B8.
 Response handleRequest(const Request& req, const ServerConfig& server);
 
 // What A (A5) calls when parseRequestHead says Error, or for any other error:
