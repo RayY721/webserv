@@ -73,7 +73,7 @@ written. They describe intended behavior, not tested implementation.
   to `unsigned short`. C stores host and port; A resolves them with
   `getaddrinfo` using `AF_INET` and `AI_PASSIVE`.
 - Every server must contain at least one explicit `listen`. C rejects a
-  missing listener with `path: line N: server block has no listen directive`,
+  missing listener with `webserv: <path>: line N: server block has no listen directive`,
   using the server block opening line. There is no fallback listener.
 - A server may have multiple listeners. A resolved address/port collision
   anywhere in the file is a config error; a wildcard listener conflicts with
@@ -278,7 +278,7 @@ The original questions are kept below for reference; each is answered in
     error with a line number if the team agrees.
 
     **Decided (missing listen):** Every server requires an explicit
-    `listen`. Report `path: line N: server block has no listen directive` and
+    `listen`. Report `webserv: <path>: line N: server block has no listen directive` and
     exit non-zero; do not insert a default listener.
 14. Are comments, quoted paths containing spaces, and escaping needed now?
     The sample uses only `#` comments and unquoted paths.
