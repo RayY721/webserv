@@ -10,7 +10,9 @@
 // On failure, closes all sockets opened so far and throws std::runtime_error
 // with host:port and the reason.
 // servers must outlive the map and never be resized (the pointers point into it).
-// Collision checks are left to A8.
+// Before any socket is opened, resolves every listen entry and throws
+// std::runtime_error "<a> conflicts with <b>" if two share a port and their
+// addresses are equal or either is 0.0.0.0.
 std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig> &servers);
 
 #endif
