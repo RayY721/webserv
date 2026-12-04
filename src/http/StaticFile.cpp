@@ -1,5 +1,7 @@
 #include "StaticFile.hpp"
 #include <cctype>
+#include <fcntl.h>
+#include <unistd.h>
 
 // One extension and its Content-Type, copied from NGINX's mime.types.
 struct MimeType
@@ -37,6 +39,21 @@ static const MimeType MIME_TYPES[] = {
 	{"zip", "application/zip"},
 };
 
+// The extension of the file name, without the dot: "www/a/photo.min.png" -> "png".
+// Empty if the file name has no dot: "www/v1.2/README" -> "" (that dot is in a folder).
+std::string extensionOf(const std::string& path)
+{
+	std::size_t dot = path.rfind('.');
+	if (dot == std::string::npos)
+		return "";
+
+	std::size_t slash = path.rfind('/');
+	if (slash != std::string::npos && dot < slash)
+		return "";
+
+	return path.substr(dot + 1);
+}
+
 // The Content-Type for a file, from its extension, like NGINX's mime.types.
 // An unknown extension (or none) gives "application/octet-stream", NGINX's
 // default_type: "just bytes, type unknown". The browser doesn't try to show
@@ -59,17 +76,29 @@ std::string contentTypeFor(const std::string& path)
 	return "application/octet-stream";  // unknown type: the browser downloads it
 }
 
-// The extension of the file name, without the dot: "www/a/photo.min.png" -> "png".
-// Empty if the file name has no dot: "www/v1.2/README" -> "" (that dot is in a folder).
-std::string extensionOf(const std::string& path)
+// Reads the whole file into content. Returns false if it can't be opened or read.
+// Only for regular files: a FIFO would block open() and read() (stat() checks it first, step 6).
+// No poll() here: the subject says regular disk files don't need it.
+bool readWholeFile(const std::string& path, std::string& content)
 {
-	std::size_t dot = path.rfind('.');
-	if (dot == std::string::npos)
-		return "";
+	int fd = open(path.c_str(), O_RDONLY);
+	if (fd == -1)
+		return false;
 
-	std::size_t slash = path.rfind('/');
-	if (slash != std::string::npos && dot < slash)
-		return "";
-
-	return path.substr(dot + 1);
+	content.clear();
+	char buffer[4096];
+	while (true)
+	{
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n == -1)
+		{
+			close(fd);
+			return false;
+		}
+		if (n == 0)
+			break;                     // end of the file
+		content.append(buffer, n);
+	}
+	close(fd);
+	return true;
 }
