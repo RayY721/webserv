@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <cerrno>
 
 // One extension and its Content-Type, copied from NGINX's mime.types.
 struct MimeType
@@ -78,40 +79,53 @@ std::string contentTypeFor(const std::string& path)
 }
 
 // Reads the whole file into content. Returns false if it can't be opened or read.
-// Only for regular files: a FIFO would block open() and read() (stat() checks it first, step 6).
+// Only for regular files: call checkFile() first. A FIFO is also opened with
+// O_NONBLOCK, so even if the file is swapped for one, open() can't block the server.
 // No poll() here: the subject says regular disk files don't need it.
 bool readWholeFile(const std::string& path, std::string& content)
 {
-	int fd = open(path.c_str(), O_RDONLY);
+	int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
 	if (fd == -1)
 		return false;
 
 	content.clear();
 	char buffer[4096];
-	while (true)
+	try
 	{
-		ssize_t n = read(fd, buffer, sizeof(buffer));
-		if (n == -1)
+		while (true)
 		{
-			close(fd);
-			return false;
+			ssize_t n = read(fd, buffer, sizeof(buffer));
+			if (n == -1)
+			{
+				close(fd);
+				return false;
+			}
+			if (n == 0)
+				break;                     // end of the file
+			content.append(buffer, n);
 		}
-		if (n == 0)
-			break;                     // end of the file
-		content.append(buffer, n);
+	}
+	catch (...)
+	{
+		close(fd);      // append can throw std::bad_alloc: don't lose the fd
+		throw;          // the event loop still gets the error, as before
 	}
 	close(fd);
 	return true;
 }
 
-// Like NGINX (tested): a missing path, a path inside a folder we can't enter,
-// or something that is not a regular file all give 404; a file without read
-// permission gives 403.
+// Like NGINX with a plain root (tested): a missing path, a "file inside a file"
+// or something that is not a regular file give 404; a file without read
+// permission, a folder on the way we can't enter, or a symlink loop give 403.
 FileCheck checkFile(const std::string& path)
 {
 	struct stat info;
 	if (stat(path.c_str(), &info) == -1)
+	{
+		if (errno == EACCES || errno == ELOOP)
+			return FileCheck::Forbidden;
 		return FileCheck::NotFound;
+	}
 
 	if (S_ISDIR(info.st_mode))
 		return FileCheck::Folder;

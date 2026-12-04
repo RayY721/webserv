@@ -150,9 +150,16 @@ static void testCheckFile()
 	mkdir((dir + "/locked").c_str(), 0755);
 	writeFile(dir + "/locked/a.txt", "a");
 	chmod((dir + "/locked").c_str(), 0000);
-	check("inside a folder we can't enter: NotFound, like NGINX",
-		checkFile(dir + "/locked/a.txt") == FileCheck::NotFound, true);
+	check("inside a folder we can't enter: Forbidden, like NGINX",
+		checkFile(dir + "/locked/a.txt") == FileCheck::Forbidden, true);
 	chmod((dir + "/locked").c_str(), 0755);
+	// A symlink loop (loop1 -> loop2 -> loop1): stat() fails with ELOOP.
+	unlink((dir + "/loop1").c_str());
+	unlink((dir + "/loop2").c_str());
+	made = symlink((dir + "/loop2").c_str(), (dir + "/loop1").c_str()) == 0
+		&& symlink((dir + "/loop1").c_str(), (dir + "/loop2").c_str()) == 0;
+	check("a symlink loop: Forbidden, like NGINX",
+		made && checkFile(dir + "/loop1") == FileCheck::Forbidden, true);
 }
 
 int main()
