@@ -112,11 +112,55 @@ static void testReadWholeFile()
 	chmod((dir + "/secret.txt").c_str(), 0644);
 }
 
+static void testCheckFile()
+{
+	std::string dir = "/tmp/static_check_test";
+	mkdir(dir.c_str(), 0755);
+
+	writeFile(dir + "/page.html", "<h1>hi</h1>");
+	check("a readable file: Ok", checkFile(dir + "/page.html") == FileCheck::Ok, true);
+	check("missing: NotFound", checkFile(dir + "/missing.html") == FileCheck::NotFound, true);
+	check("a folder: Folder", checkFile(dir) == FileCheck::Folder, true);
+	check("a folder with a final '/': Folder", checkFile(dir + "/") == FileCheck::Folder, true);
+	check("a file inside a file: NotFound",
+		checkFile(dir + "/page.html/x") == FileCheck::NotFound, true);
+
+	// Not regular files: never opened, so they can't block or flood the server.
+	unlink((dir + "/pipe").c_str());
+	mkfifo((dir + "/pipe").c_str(), 0644);
+	check("a FIFO: NotFound", checkFile(dir + "/pipe") == FileCheck::NotFound, true);
+	check("a device (/dev/zero): NotFound", checkFile("/dev/zero") == FileCheck::NotFound, true);
+
+	// stat() follows symlinks: what counts is what they point to.
+	unlink((dir + "/link").c_str());
+	bool made = symlink((dir + "/page.html").c_str(), (dir + "/link").c_str()) == 0;
+	check("a symlink to a file: Ok", made && checkFile(dir + "/link") == FileCheck::Ok, true);
+	unlink((dir + "/zero").c_str());
+	made = symlink("/dev/zero", (dir + "/zero").c_str()) == 0;
+	check("a symlink to a device: NotFound",
+		made && checkFile(dir + "/zero") == FileCheck::NotFound, true);
+
+	// Note: as root these two can't work, because root can read anything.
+	writeFile(dir + "/secret.txt", "no");
+	chmod((dir + "/secret.txt").c_str(), 0000);
+	check("no read permission: Forbidden",
+		checkFile(dir + "/secret.txt") == FileCheck::Forbidden, true);
+	chmod((dir + "/secret.txt").c_str(), 0644);
+
+	mkdir((dir + "/locked").c_str(), 0755);
+	writeFile(dir + "/locked/a.txt", "a");
+	chmod((dir + "/locked").c_str(), 0000);
+	check("inside a folder we can't enter: NotFound, like NGINX",
+		checkFile(dir + "/locked/a.txt") == FileCheck::NotFound, true);
+	chmod((dir + "/locked").c_str(), 0755);
+}
+
 int main()
 {
 	testExtensionOf();
 	testContentTypeFor();
 	testReadWholeFile();
+	testCheckFile();
 	if (failures > 0)
 	{
 		std::cout << failures << " failed\n";

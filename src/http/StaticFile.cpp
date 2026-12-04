@@ -2,6 +2,7 @@
 #include <cctype>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 // One extension and its Content-Type, copied from NGINX's mime.types.
 struct MimeType
@@ -101,4 +102,25 @@ bool readWholeFile(const std::string& path, std::string& content)
 	}
 	close(fd);
 	return true;
+}
+
+// Like NGINX (tested): a missing path, a path inside a folder we can't enter,
+// or something that is not a regular file all give 404; a file without read
+// permission gives 403.
+FileCheck checkFile(const std::string& path)
+{
+	struct stat info;
+	if (stat(path.c_str(), &info) == -1)
+		return FileCheck::NotFound;
+
+	if (S_ISDIR(info.st_mode))
+		return FileCheck::Folder;
+
+	if (!S_ISREG(info.st_mode))
+		return FileCheck::NotFound;      // a FIFO, a socket...: never opened
+
+	if (access(path.c_str(), R_OK) == -1)
+		return FileCheck::Forbidden;
+
+	return FileCheck::Ok;
 }
