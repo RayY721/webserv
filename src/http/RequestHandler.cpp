@@ -14,7 +14,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 		return errorResponse(404, server);
 
 	std::string file = resolvePath(req.path, *loc, server);
-	
+
 	FileCheck kind = checkFile(file);
 	if (kind == FileCheck::NotFound)
 		return errorResponse(404, server);
