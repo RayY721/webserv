@@ -390,6 +390,9 @@ static void testHandleRequest()
 	check("no locations: 404", handleRequest(req, server).status == 404, true);
 
 	addLocation(server, "/", "");
+	// B6b reads the file from disk, so it must exist: C6's demo site.
+	server.root = "www/site-a";
+	req.path = "/index.html";
 	check("with location /: 200", handleRequest(req, server).status == 200, true);
 
 	// "/%3Cscript%3E" arrives decoded: it must not become a tag in an HTML page.
