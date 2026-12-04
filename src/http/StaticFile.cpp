@@ -133,6 +133,9 @@ FileCheck checkFile(const std::string& path)
 	if (!S_ISREG(info.st_mode))
 		return FileCheck::NotFound;      // a FIFO, a socket...: never opened
 
+	if ((info.st_mode & 0444) == 0)
+		return FileCheck::Forbidden;      // nobody may read it: 403 even when running as root
+
 	if (access(path.c_str(), R_OK) == -1)
 		return FileCheck::Forbidden;
 
