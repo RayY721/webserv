@@ -5,7 +5,9 @@
 #include <sys/stat.h>
 #include <cerrno>
 
-// One extension and its Content-Type, copied from NGINX's mime.types.
+// One extension and its Content-Type, from NGINX's mime.types (1.24):
+// a subset of its list, the types a website commonly uses. Any other
+// extension gets application/octet-stream, NGINX's default_type.
 struct MimeType
 {
 	const char* extension;
@@ -21,6 +23,10 @@ static const MimeType MIME_TYPES[] = {
 	{"txt", "text/plain"},
 	{"json", "application/json"},
 	{"xml", "text/xml"},
+	{"shtml", "text/html"},
+	{"rss", "application/rss+xml"},
+	{"atom", "application/atom+xml"},
+	{"rtf", "application/rtf"},
 	// images
 	{"png", "image/png"},
 	{"jpg", "image/jpeg"},
@@ -29,6 +35,11 @@ static const MimeType MIME_TYPES[] = {
 	{"ico", "image/x-icon"},
 	{"svg", "image/svg+xml"},
 	{"webp", "image/webp"},
+	{"svgz", "image/svg+xml"},
+	{"avif", "image/avif"},
+	{"bmp", "image/x-ms-bmp"},
+	{"tif", "image/tiff"},
+	{"tiff", "image/tiff"},
 	// fonts
 	{"woff", "font/woff"},
 	{"woff2", "font/woff2"},
@@ -36,9 +47,28 @@ static const MimeType MIME_TYPES[] = {
 	{"mp3", "audio/mpeg"},
 	{"mp4", "video/mp4"},
 	{"webm", "video/webm"},
+	{"ogg", "audio/ogg"},
+	{"mpeg", "video/mpeg"},
+	{"mpg", "video/mpeg"},
+	{"mov", "video/quicktime"},
+	{"avi", "video/x-msvideo"},
 	// documents and archives
 	{"pdf", "application/pdf"},
 	{"zip", "application/zip"},
+	{"doc", "application/msword"},
+	{"xls", "application/vnd.ms-excel"},
+	{"ppt", "application/vnd.ms-powerpoint"},
+	{"docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+	{"xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+	{"pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+	{"7z", "application/x-7z-compressed"},
+	{"rar", "application/x-rar-compressed"},
+	{"jar", "application/java-archive"},
+	{"war", "application/java-archive"},
+	{"ear", "application/java-archive"},
+	// programs
+	{"wasm", "application/wasm"},
+	{"swf", "application/x-shockwave-flash"},
 };
 
 // The extension of the file name, without the dot: "www/a/photo.min.png" -> "png".

@@ -72,6 +72,10 @@ static void testContentTypeFor()
 	checkText("no extension", contentTypeFor("www/site-a/Makefile"), "application/octet-stream");
 	checkText("double extension: the last one", contentTypeFor("www/a/backup.tar.gz"), "application/octet-stream");
 	checkText("a non-ASCII byte", contentTypeFor("www/a/caf\xc3\xa9.\xc3\x89"), "application/octet-stream");
+	checkText("bmp: NGINX's own type", contentTypeFor("www/a/pic.bmp"), "image/x-ms-bmp");
+	checkText("docx: a long type", contentTypeFor("www/a/cv.docx"),
+		"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+	checkText("TIFF in upper case", contentTypeFor("www/a/SCAN.TIFF"), "image/tiff");
 }
 
 static void testReadWholeFile()
