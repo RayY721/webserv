@@ -4,6 +4,30 @@
 
 #include <string>
 
+// The index file of a folder: "www/site-a/docs" -> "www/site-a/docs/index.html".
+// Its name is the location's index, or else the server's ("index.html" by default).
+static std::string indexFileOf(const std::string& folder, const LocationConfig& loc, const ServerConfig& server)
+{
+	std::string name = server.index;
+	if (!loc.index.empty())
+		name = loc.index;
+
+	if (folder.back() == '/')
+		return folder + name;
+	return folder + "/" + name;
+}
+
+// The 200 Response with a file we already checked (checkFile said Ok).
+static Response fileResponse(const std::string& file, const ServerConfig& server)
+{
+	Response response;
+	if (!readWholeFile(file, response.body))
+		return errorResponse(500, server); // checkFile said Ok, but reading failed
+	response.status = 200;
+	response.headers["Content-Type"] = contentTypeFor(file);
+	return response;
+}
+
 // B6a finds the location of req.path and the file on disk it points to.
 // B6b checks what is there: a file is sent with its Content-Type, a missing
 // path gives 404, a file we can't read gives 403. Folders are left for B8.
@@ -21,17 +45,14 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);
 	if (kind == FileCheck::Ok)
-	{
-		Response response;
-		if (!readWholeFile(file, response.body))
-			return errorResponse(500, server); // checkFile said Ok, but reading failed
-		response.status = 200;
-		response.headers["Content-Type"] = contentTypeFor(file);
-		return response;
-	}
+		return fileResponse(file, server);
 
-	// Only a folder gets here. Until B8, it still gets the temporary page of B6a.
+	// A folder: send its index file if it has one.
+	std::string index = indexFileOf(file, *loc, server);
+	if (checkFile(index) == FileCheck::Ok)
+		return fileResponse(index, server);
 
+	// Still the temporary page of B6a: only a folder without an index gets here now.
 	// Plain text, not HTML: the path comes from the client, and in an HTML page
 	// a path like "/<script>...</script>" would run in the browser (XSS).
 	Response response;
