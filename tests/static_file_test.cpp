@@ -111,9 +111,13 @@ static void testReadWholeFile()
 
 	// Note: as root this case can't fail, because root can read anything.
 	writeFile(dir + "/secret.txt", "no");
-	chmod((dir + "/secret.txt").c_str(), 0000);
-	check("no read permission", readWholeFile(dir + "/secret.txt", content), false);
-	chmod((dir + "/secret.txt").c_str(), 0644);
+	    // root can read anything: this check only makes sense for other users
+    if (geteuid() != 0)
+    {
+        chmod((dir + "/secret.txt").c_str(), 0000);
+        check("no read permission", readWholeFile(dir + "/secret.txt", content), false);
+        chmod((dir + "/secret.txt").c_str(), 0644);
+    }
 }
 
 static void testCheckFile()
@@ -151,12 +155,16 @@ static void testCheckFile()
 		checkFile(dir + "/secret.txt") == FileCheck::Forbidden, true);
 	chmod((dir + "/secret.txt").c_str(), 0644);
 
-	mkdir((dir + "/locked").c_str(), 0755);
-	writeFile(dir + "/locked/a.txt", "a");
-	chmod((dir + "/locked").c_str(), 0000);
-	check("inside a folder we can't enter: Forbidden, like NGINX",
-		checkFile(dir + "/locked/a.txt") == FileCheck::Forbidden, true);
-	chmod((dir + "/locked").c_str(), 0755);
+	// root can enter any folder: this check only makes sense for other users
+    if (geteuid() != 0)
+    {
+        mkdir((dir + "/locked").c_str(), 0755);
+        writeFile(dir + "/locked/a.txt", "a");
+        chmod((dir + "/locked").c_str(), 0000);
+        check("locked folder on the way: Forbidden",
+                checkFile(dir + "/locked/a.txt") == FileCheck::Forbidden, true);
+        chmod((dir + "/locked").c_str(), 0755);
+    }
 	// A symlink loop (loop1 -> loop2 -> loop1): stat() fails with ELOOP.
 	unlink((dir + "/loop1").c_str());
 	unlink((dir + "/loop2").c_str());
