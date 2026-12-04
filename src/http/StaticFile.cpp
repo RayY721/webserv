@@ -1,0 +1,75 @@
+#include "StaticFile.hpp"
+#include <cctype>
+
+// One extension and its Content-Type, copied from NGINX's mime.types.
+struct MimeType
+{
+	const char* extension;
+	const char* type;
+};
+
+static const MimeType MIME_TYPES[] = {
+	// pages and text
+	{"html", "text/html"},
+	{"htm", "text/html"},
+	{"css", "text/css"},
+	{"js", "application/javascript"},
+	{"txt", "text/plain"},
+	{"json", "application/json"},
+	{"xml", "text/xml"},
+	// images
+	{"png", "image/png"},
+	{"jpg", "image/jpeg"},
+	{"jpeg", "image/jpeg"},
+	{"gif", "image/gif"},
+	{"ico", "image/x-icon"},
+	{"svg", "image/svg+xml"},
+	{"webp", "image/webp"},
+	// fonts
+	{"woff", "font/woff"},
+	{"woff2", "font/woff2"},
+	// audio and video
+	{"mp3", "audio/mpeg"},
+	{"mp4", "video/mp4"},
+	{"webm", "video/webm"},
+	// documents and archives
+	{"pdf", "application/pdf"},
+	{"zip", "application/zip"},
+};
+
+// The Content-Type for a file, from its extension, like NGINX's mime.types.
+// An unknown extension (or none) gives "application/octet-stream", NGINX's
+// default_type: "just bytes, type unknown". The browser doesn't try to show
+// such a file (it could be anything, even code), it offers to download it,
+// so an unknown file is never interpreted by mistake.
+std::string contentTypeFor(const std::string& path)
+{
+	std::string extension = extensionOf(path);
+
+	// NGINX doesn't care about case: "image.PNG" is image/png too.
+	for (std::size_t i = 0; i < extension.size(); i++)
+		extension[i] = std::tolower(static_cast<unsigned char>(extension[i]));
+
+	std::size_t count = sizeof(MIME_TYPES) / sizeof(MIME_TYPES[0]);
+	for (std::size_t i = 0; i < count; i++)
+	{
+		if (extension == MIME_TYPES[i].extension)
+			return MIME_TYPES[i].type;
+	}
+	return "application/octet-stream";  // unknown type: the browser downloads it
+}
+
+// The extension of the file name, without the dot: "www/a/photo.min.png" -> "png".
+// Empty if the file name has no dot: "www/v1.2/README" -> "" (that dot is in a folder).
+std::string extensionOf(const std::string& path)
+{
+	std::size_t dot = path.rfind('.');
+	if (dot == std::string::npos)
+		return "";
+
+	std::size_t slash = path.rfind('/');
+	if (slash != std::string::npos && dot < slash)
+		return "";
+
+	return path.substr(dot + 1);
+}
