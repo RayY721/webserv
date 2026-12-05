@@ -53,7 +53,8 @@ static Response fileResponse(const std::string& file, const ServerConfig& server
 // B6a finds the location of req.path and the file on disk it points to.
 // B6b checks what is there: a file is sent with its Content-Type, a missing
 // path gives 404, a file we can't read gives 403.
-// B8: a folder sends its index file, or 403 if it has none we can send.
+// B8: a folder asked for without the final '/' gets a 301 to the same path with it;
+// otherwise it sends its index file, or 403 if it has none we can send.
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	const LocationConfig* loc = matchLocation(req.path, server);
