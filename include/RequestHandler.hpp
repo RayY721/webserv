@@ -7,6 +7,7 @@
 
 // What A (A5) calls when parseRequestHead says Done: the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
+// Sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
 // A folder sends its index file (403 if it has none we can send), or a 301
 // to the same path with a final '/' if it was asked for without it.
 Response handleRequest(const Request& req, const ServerConfig& server);

@@ -6,9 +6,11 @@
 #include <cctype>
 #include <unistd.h>
 
-// The path written back as a URL, like NGINX: "/my docs" -> "/my%20docs".
-// Letters, digits, '/' and "-._~" stay; any other byte becomes %XX,
-// so a space, an 'ñ' or a line break can't break the Location header.
+// The path written back as a URL: "/my docs" -> "/my%20docs".
+// Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
+// an 'ñ' or a line break can't break the Location header.
+// NGINX keeps a few more signs as they are ("/a+b"), we encode them ("/a%2Bb"):
+// the browser reads both the same way.
 static std::string encodePath(const std::string& path)
 {
 	const char* hex = "0123456789ABCDEF";
