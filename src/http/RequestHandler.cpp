@@ -139,7 +139,7 @@ Response errorResponse(int status, const ServerConfig& server)
 		}
 	}
 
-		// The built-in page. It never shows anything the client sent.
+	// The built-in page. It never shows anything the client sent.
 	std::string title = std::to_string(status) + " " + reasonPhrase(status);
 	response.headers["Content-Type"] = "text/html";
 	response.body = "<html>\n";
