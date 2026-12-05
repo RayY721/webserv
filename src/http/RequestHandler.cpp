@@ -1,4 +1,5 @@
 #include "RequestHandler.hpp"
+#include "ResponseWriter.hpp"
 #include "Router.hpp"
 #include "StaticFile.hpp"
 
@@ -119,13 +120,34 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	return errorResponse(403, server);
 }
 
-// For now a small default page with the status number.
-// B7 will use the error_page of the server's config when it has one.
-Response errorResponse(int status, const ServerConfig&)
+// The page for an error: the server's error_page for that status if we can
+// read it, or else a built-in one like NGINX's. The status stays the error's.
+Response errorResponse(int status, const ServerConfig& server)
 {
 	Response response;
 	response.status = status;
+
+	// The page set in the config. Read here, not with fileResponse: if reading
+	// failed, fileResponse would call errorResponse again, and again...
+	if (server.error_page.count(status) == 1)
+	{
+		const std::string& page = server.error_page.at(status);
+		if (checkFile(page) == FileCheck::Ok && readWholeFile(page, response.body))
+		{
+			response.headers["Content-Type"] = contentTypeFor(page);
+			return response;
+		}
+	}
+
+		// The built-in page. It never shows anything the client sent.
+	std::string title = std::to_string(status) + " " + reasonPhrase(status);
 	response.headers["Content-Type"] = "text/html";
-	response.body = "<html><body><h1>" + std::to_string(status) + "</h1></body></html>\n";
+	response.body = "<html>\n";
+	response.body += "<head><title>" + title + "</title></head>\n";
+	response.body += "<body>\n";
+	response.body += "<center><h1>" + title + "</h1></center>\n";
+	response.body += "<hr><center>webserv by Daniel, Kunlei and Lucho - no NGINX was harmed in the making of this page</center>\n";
+	response.body += "</body>\n";
+	response.body += "</html>\n";
 	return response;
 }
