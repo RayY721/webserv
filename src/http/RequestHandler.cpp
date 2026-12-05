@@ -48,6 +48,14 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Ok)
 		return fileResponse(file, server);
 
+	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
+	if (req.path.back() != '/')
+	{
+		Response response = errorResponse(301, server);
+		response.headers["Location"] = req.path + "/";
+		return response;
+	}
+
 	// A folder: send its index file if it has one.
 	std::string index = indexFileOf(file, *loc, server);
 	if (checkFile(index) == FileCheck::Ok)
