@@ -68,7 +68,8 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	std::string file = resolvePath(req.path, *loc, server);
 
 	FileCheck kind = checkFile(file);
-	if (kind == FileCheck::NotFound)
+	// Nothing there, or not a regular file (a FIFO, a device...): 404, like NGINX.
+	if (kind == FileCheck::NotFound || kind == FileCheck::Special)
 		return errorResponse(404, server);
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);

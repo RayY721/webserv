@@ -11,7 +11,8 @@ enum class FileCheck
 {
 	Ok,          // a regular file we can read: send it (200)
 	Folder,      // a folder: index, redirect or listing (B8)
-	NotFound,    // nothing there, or not a regular file (a FIFO...): 404
+	NotFound,    // nothing there
+	Special,     // not a file or a folder (a FIFO, a device...): never opened
 	Forbidden    // we may not read it, or can't get to it: 403
 };
 
