@@ -50,9 +50,10 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	for (const auto &entry : listeners)
-		std::cout << "listening fd " << entry.first << " on port "
-			<< entry.second->listen[0].port << std::endl;
+	for (const ServerConfig &server : servers)
+		for (const ListenAddress &addr : server.listen)
+			std::cout << "webserv: listening on " << addr.address << ":"
+				<< addr.port << std::endl;
 
 	runEventLoop(listeners);
 

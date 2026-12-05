@@ -8,8 +8,16 @@
 #include <cerrno>
 #include <unistd.h>
 #include <stdexcept>
+#include <netinet/in.h>
 
-static int openListener(const ListenAddress &addr)
+struct ResolvedListener
+{
+	const ServerConfig *server;  // goes into listeners[fd] after bind
+	const ListenAddress *config; // what the user wrote, e.g. "localhost:8080", for error messages
+	sockaddr_in addr;            // resolved address, used by the collision check and bind()
+};
+
+static ResolvedListener resolveListener(const ServerConfig &server, const ListenAddress &addr)
 {
 	std::string port = std::to_string(addr.port);
 
@@ -25,11 +33,23 @@ static int openListener(const ListenAddress &addr)
 	if (rc != 0) // returns an error code, does not set errno
 		throw std::runtime_error(err_prefix + "getaddrinfo: " + gai_strerror(rc));
 
-	int sockfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+	ResolvedListener out;
+	out.server = &server;
+	out.config = &addr;
+	out.addr = *reinterpret_cast<const sockaddr_in*>(res->ai_addr);
+	freeaddrinfo(res);
+
+	return out;
+}
+
+static int bindListener(const ResolvedListener &rl)
+{
+	std::string port = std::to_string(rl.config->port);
+	std::string err_prefix = rl.config->address + ":" + port + ": ";
+	int sockfd = socket(AF_INET, SOCK_STREAM, 0);
 	if (sockfd == -1)
 	{
 		std::string err = err_prefix + "socket: " + std::strerror(errno);
-		freeaddrinfo(res);
 		throw std::runtime_error(err);
 	}
 
@@ -38,7 +58,6 @@ static int openListener(const ListenAddress &addr)
 	if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) == -1)
 	{
 		std::string err = err_prefix + "setsockopt: " + std::strerror(errno);
-		freeaddrinfo(res);
 		close(sockfd);
 		throw std::runtime_error(err);
 	}
@@ -47,20 +66,16 @@ static int openListener(const ListenAddress &addr)
 	if (fcntl(sockfd, F_SETFL, O_NONBLOCK) == -1)
 	{
 		std::string err = err_prefix + "fcntl: " + std::strerror(errno);
-		freeaddrinfo(res);
 		close(sockfd);
 		throw std::runtime_error(err);
 	}
 
-	if (bind(sockfd, res->ai_addr, res->ai_addrlen) == -1)
+	if (bind(sockfd, reinterpret_cast<const sockaddr *>(&rl.addr), sizeof(rl.addr)) == -1)
 	{
 		std::string err = err_prefix + "bind: " + std::strerror(errno);
-		freeaddrinfo(res);
 		close(sockfd);
 		throw std::runtime_error(err);
 	}
-
-	freeaddrinfo(res);
 
 	if (listen(sockfd, SOMAXCONN) == -1)
 	{
@@ -72,18 +87,46 @@ static int openListener(const ListenAddress &addr)
 	return sockfd;
 }
 
+// 0.0.0.0 (INADDR_ANY) covers every interface, so it overlaps any listener on the same port.
+static bool overlaps(const sockaddr_in &a, const sockaddr_in &b)
+{
+	if (a.sin_port != b.sin_port)
+		return false;
+	return a.sin_addr.s_addr == b.sin_addr.s_addr
+		|| a.sin_addr.s_addr == INADDR_ANY
+		|| b.sin_addr.s_addr == INADDR_ANY;
+}
+
 std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig> &servers)
 {
+	std::vector<ResolvedListener> resolved;
+	for (const ServerConfig &server : servers)
+	{
+		for (const ListenAddress &addr : server.listen)
+		{
+			resolved.push_back(resolveListener(server, addr));
+		}
+	}
+	for (size_t i = 0; i < resolved.size(); ++i)
+	{
+		for (size_t j = i + 1; j < resolved.size(); ++j)
+		{
+			if (overlaps(resolved[i].addr, resolved[j].addr))
+			{
+				std::string err = resolved[i].config->address + ":" + std::to_string(resolved[i].config->port)
+					+ " conflicts with " + resolved[j].config->address + ":" + std::to_string(resolved[j].config->port);
+				throw std::runtime_error(err);
+			}
+		}
+	}
+
 	std::map<int, const ServerConfig*> listeners;
 	try
 	{
-		for (const ServerConfig &server : servers)
+		for (const ResolvedListener &resolve : resolved)
 		{
-			for (const ListenAddress &addr : server.listen)
-			{
-				int fd = openListener(addr);
-				listeners[fd] = &server;
-			}
+			int fd = bindListener(resolve);
+			listeners[fd] = resolve.server;
 		}
 	}
 	catch(...) // catches anything so fds get closed with whatever that is thrown
@@ -94,5 +137,4 @@ std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig>
 	}
 
 	return listeners;
-
 }
