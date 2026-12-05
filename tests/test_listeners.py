@@ -9,17 +9,24 @@ from helpers import HOST, run_webserv, webserv
 PORT = 8090
 
 
+# Each argument is one server block: a listen value, or a tuple of listen values.
 @contextlib.contextmanager
-def config_file(*listens):
-    text = "".join(f"server {{\n    listen {listen};\n}}\n" for listen in listens)
+def config_file(*servers):
+    text = ""
+    for listens in servers:
+        if isinstance(listens, str):
+            listens = (listens,)
+        text += "server {\n"
+        text += "".join(f"    listen {listen};\n" for listen in listens)
+        text += "}\n"
     with tempfile.NamedTemporaryFile("w", suffix=".conf") as config:
         config.write(text)
         config.flush()
         yield config.name
 
 
-def run_with_listens(*listens):
-    with config_file(*listens) as path:
+def run_with_listens(*servers):
+    with config_file(*servers) as path:
         return run_webserv(path)
 
 
@@ -49,13 +56,16 @@ def test_localhost_conflicts_with_its_resolved_address():
     assert f"localhost:{PORT} conflicts with 127.0.0.1:{PORT}" in result.stderr
 
 
-def test_duplicate_inside_one_server_is_an_error():
-    with tempfile.NamedTemporaryFile("w", suffix=".conf") as config:
-        config.write(f"server {{\n    listen 127.0.0.1:{PORT};\n    listen 0.0.0.0:{PORT};\n}}\n")
-        config.flush()
-        result = run_webserv(config.name)
+def test_exact_duplicate_inside_one_server_is_an_error():
+    result = run_with_listens((f"127.0.0.1:{PORT}", f"127.0.0.1:{PORT}"))
     assert result.returncode == 1, result.stderr
-    assert "conflicts with" in result.stderr
+    assert f"127.0.0.1:{PORT} conflicts with 127.0.0.1:{PORT}" in result.stderr
+
+
+def test_wildcard_inside_one_server_is_an_error():
+    result = run_with_listens((f"127.0.0.1:{PORT}", f"0.0.0.0:{PORT}"))
+    assert result.returncode == 1, result.stderr
+    assert f"127.0.0.1:{PORT} conflicts with 0.0.0.0:{PORT}" in result.stderr
 
 
 # Listeners that do not overlap still start
