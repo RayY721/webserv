@@ -136,8 +136,8 @@ static void testCheckFile()
 	// Not regular files: never opened, so they can't block or flood the server.
 	unlink((dir + "/pipe").c_str());
 	mkfifo((dir + "/pipe").c_str(), 0644);
-	check("a FIFO: NotFound", checkFile(dir + "/pipe") == FileCheck::NotFound, true);
-	check("a device (/dev/zero): NotFound", checkFile("/dev/zero") == FileCheck::NotFound, true);
+	check("a FIFO: Special", checkFile(dir + "/pipe") == FileCheck::Special, true);
+	check("a device (/dev/zero): Special", checkFile("/dev/zero") == FileCheck::Special, true);
 
 	// stat() follows symlinks: what counts is what they point to.
 	unlink((dir + "/link").c_str());
@@ -145,8 +145,8 @@ static void testCheckFile()
 	check("a symlink to a file: Ok", made && checkFile(dir + "/link") == FileCheck::Ok, true);
 	unlink((dir + "/zero").c_str());
 	made = symlink("/dev/zero", (dir + "/zero").c_str()) == 0;
-	check("a symlink to a device: NotFound",
-		made && checkFile(dir + "/zero") == FileCheck::NotFound, true);
+	check("a symlink to a device: Special",
+		made && checkFile(dir + "/zero") == FileCheck::Special, true);
 
 	// Note: as root these two can't work, because root can read anything.
 	writeFile(dir + "/secret.txt", "no");
