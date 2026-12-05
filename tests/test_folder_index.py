@@ -5,6 +5,7 @@ www/site-a on 8080, www/site-b on 8081.
 
 import os
 import shutil
+import pathlib
 
 from helpers import ROOT, send, webserv
 
@@ -137,3 +138,38 @@ def test_redirect_encodes_the_path_again():
     finally:
         for name, _, _ in cases:
             remove(SITE / name)
+
+CUSTOM_PORT = 8095
+CUSTOM_CONFIG = """server {
+    listen 127.0.0.1:8095;
+    root www/site-a;
+    index index.html;
+
+    location /b8_test_custom {
+        index home.htm;
+    }
+}
+"""
+
+
+def test_location_index_wins_over_the_servers():
+    folder = SITE / "b8_test_custom"
+    config = pathlib.Path("/tmp/b8_test.conf")
+    remove(folder)
+    try:
+        folder.mkdir()
+        (folder / "index.html").write_text("<h1>server index</h1>")
+        (folder / "home.htm").write_text("<h1>location index</h1>")
+        config.write_text(CUSTOM_CONFIG)
+        with webserv(str(config), port=CUSTOM_PORT):
+            # the location has its own index: home.htm, not index.html
+            response = get("/b8_test_custom/", port=CUSTOM_PORT)
+            assert response.status == 200
+            assert response.headers["content-type"] == "text/html"
+            assert response.body == b"<h1>location index</h1>"
+            # "/" has no index of its own: the server's index.html
+            response = get("/", port=CUSTOM_PORT)
+            assert response.body == (SITE / "index.html").read_bytes()
+    finally:
+        remove(folder)
+        config.unlink(missing_ok=True)
