@@ -173,3 +173,34 @@ def test_location_index_wins_over_the_servers():
     finally:
         remove(folder)
         config.unlink(missing_ok=True)
+
+def test_index_that_is_a_folder_gets_301():
+    folder = SITE / "b8_test_idxdir"
+    remove(folder)
+    try:
+        (folder / "index.html").mkdir(parents=True)
+        with webserv(CONFIG, port=PORT):
+            cases = [
+                ("/b8_test_idxdir/", "/b8_test_idxdir/index.html/"),
+                ("/b8_test_idxdir/?x=1", "/b8_test_idxdir/index.html/?x=1"),
+            ]
+            for path, location in cases:
+                response = get(path)
+                assert response.status == 301, path
+                assert response.headers["location"] == location, path
+            # following it: a folder without an index
+            assert get("/b8_test_idxdir/index.html/").status == 403
+    finally:
+        remove(folder)
+
+
+def test_index_that_is_a_fifo_gets_404():
+    folder = SITE / "b8_test_idxfifo"
+    remove(folder)
+    try:
+        folder.mkdir()
+        os.mkfifo(folder / "index.html")
+        with webserv(CONFIG, port=PORT):
+            assert get("/b8_test_idxfifo/").status == 404
+    finally:
+        remove(folder)

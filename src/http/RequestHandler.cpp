@@ -30,14 +30,32 @@ static std::string encodePath(const std::string& path)
 	return encoded;
 }
 
-// The index file of a folder: "www/site-a/docs" -> "www/site-a/docs/index.html".
-// Its name is the location's index, or else the server's ("index.html" by default).
-static std::string indexFileOf(const std::string& folder, const LocationConfig& loc, const ServerConfig& server)
+// The 301 to path with a final '/', like NGINX: "/docs?x=1" -> "/docs/?x=1".
+// The query is kept as it is: the parser already gives 400 to control
+// characters and spaces in it.
+static Response redirectWithSlash(const std::string& path, const std::string& query, const ServerConfig& server)
 {
-	std::string name = server.index;
-	if (!loc.index.empty())
-		name = loc.index;
+	Response response = errorResponse(301, server);
+	std::string location = encodePath(path) + "/";
+	if (!query.empty())
+		location += "?" + query;
+	response.headers["Location"] = location;
+	return response;
+}
 
+// The name of a location's index file: its own, or else the server's
+// ("index.html" by default).
+static std::string indexNameOf(const LocationConfig& loc, const ServerConfig& server)
+{
+	if (!loc.index.empty())
+		return loc.index;
+	return server.index;
+}
+
+// The index file of a folder on disk: "www/site-a/docs" + "index.html"
+// -> "www/site-a/docs/index.html".
+static std::string indexFileOf(const std::string& folder, const std::string& name)
+{
 	if (folder.back() == '/')
 		return folder + name;
 	return folder + "/" + name;
@@ -77,27 +95,27 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 		return fileResponse(file, server);
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
-	// The query is kept, as NGINX does: "/docs?x=1" -> "/docs/?x=1".
-	// A folder we may not read gets 403 before the redirect, like NGINX.
 	if (req.path.back() != '/')
 	{
+		// A folder we may not read gets 403 before the redirect, like NGINX.
 		if (access(file.c_str(), R_OK) == -1)
 			return errorResponse(403, server);
-		Response response = errorResponse(301, server);
-		std::string location = encodePath(req.path) + "/";
-		if (!req.query.empty())
-			location += "?" + req.query;
-		response.headers["Location"] = location;
-		return response;
+		return redirectWithSlash(req.path, req.query, server);
 	}
 
-	// A folder: send its index file if it has one.
-	std::string index = indexFileOf(file, *loc, server);
-	if (checkFile(index) == FileCheck::Ok)
+	// A folder: what we answer depends on its index file, like NGINX.
+	std::string indexName = indexNameOf(*loc, server);
+	std::string index = indexFileOf(file, indexName);
+	FileCheck indexKind = checkFile(index);
+	if (indexKind == FileCheck::Ok)
 		return fileResponse(index, server);
-
-	// A folder without an index we can send: 403, like NGINX.
-	// The folder listing (autoindex) is B9.
+	// The index is a folder: 301 to it ("/docs/" -> "/docs/index.html/").
+	if (indexKind == FileCheck::Folder)
+		return redirectWithSlash(req.path + indexName, req.query, server);
+	// The index is a FIFO, a device...: 404.
+	if (indexKind == FileCheck::Special)
+		return errorResponse(404, server);
+	// No index, or one we can't read: 403. The folder listing (autoindex) is B9.
 	return errorResponse(403, server);
 }
 
