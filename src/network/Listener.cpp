@@ -12,12 +12,10 @@
 
 struct ResolvedListener
 {
-	const ServerConfig	*server;  // goes into listeners[fd] after bind
-	const ListenAddress *config;  // what the user wrote, e.g. "localhost:8080", for error messages
-	sockaddr_in			addr;    // resolved address, used by the collision check and bind()
+	const ServerConfig *server;  // goes into listeners[fd] after bind
+	const ListenAddress *config; // what the user wrote, e.g. "localhost:8080", for error messages
+	sockaddr_in addr;            // resolved address, used by the collision check and bind()
 };
-
-
 
 static ResolvedListener resolveListener(const ServerConfig &server, const ListenAddress &addr)
 {
@@ -89,6 +87,16 @@ static int bindListener(const ResolvedListener &rl)
 	return sockfd;
 }
 
+// 0.0.0.0 (INADDR_ANY) covers every interface, so it overlaps any listener on the same port.
+static bool overlaps(const sockaddr_in &a, const sockaddr_in &b)
+{
+	if (a.sin_port != b.sin_port)
+		return false;
+	return a.sin_addr.s_addr == b.sin_addr.s_addr
+		|| a.sin_addr.s_addr == INADDR_ANY
+		|| b.sin_addr.s_addr == INADDR_ANY;
+}
+
 std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig> &servers)
 {
 	std::vector<ResolvedListener> resolved;
@@ -103,13 +111,10 @@ std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig>
 	{
 		for (size_t j = i + 1; j < resolved.size(); ++j)
 		{
-			const sockaddr_in &a = resolved[i].addr;
-			const sockaddr_in &b = resolved[j].addr;
-			// 0.0.0.0 (INADDR_ANY) covers every interface, so it overlaps any listener on the same port.
-			if (a.sin_port == b.sin_port && (a.sin_addr.s_addr == b.sin_addr.s_addr || a.sin_addr.s_addr == INADDR_ANY || b.sin_addr.s_addr == INADDR_ANY))
+			if (overlaps(resolved[i].addr, resolved[j].addr))
 			{
-				std::string err = resolved[i].config->address  + ":" + std::to_string(resolved[i].config->port)
-				+ " conflicts with " + resolved[j].config->address  + ":" + std::to_string(resolved[j].config->port);
+				std::string err = resolved[i].config->address + ":" + std::to_string(resolved[i].config->port)
+					+ " conflicts with " + resolved[j].config->address + ":" + std::to_string(resolved[j].config->port);
 				throw std::runtime_error(err);
 			}
 		}
