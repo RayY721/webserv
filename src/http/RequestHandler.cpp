@@ -49,10 +49,14 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 		return fileResponse(file, server);
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
+	// The query is kept, as NGINX does: "/docs?x=1" -> "/docs/?x=1".
 	if (req.path.back() != '/')
 	{
 		Response response = errorResponse(301, server);
-		response.headers["Location"] = req.path + "/";
+		std::string location = req.path + "/";
+		if (!req.query.empty())
+			location += "?" + req.query;
+		response.headers["Location"] = location;
 		return response;
 	}
 
