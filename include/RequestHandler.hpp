@@ -14,7 +14,8 @@ Response handleRequest(const Request& req, const ServerConfig& server);
 
 // What A (A5) calls when parseRequestHead says Error, or for any other error:
 // a Response with that status and its error page.
-// For now it is a small default page; B7 will use the error_page of the config.
+// The page is the server's error_page for that status if it can be read,
+// or else a built-in one. The status stays the same either way.
 Response errorResponse(int status, const ServerConfig& server);
 
 #endif
