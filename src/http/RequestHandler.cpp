@@ -3,6 +3,8 @@
 #include "StaticFile.hpp"
 
 #include <string>
+#include <cctype>
+#include <unistd.h>
 
 // The path written back as a URL, like NGINX: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX,
@@ -73,8 +75,11 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
 	// The query is kept, as NGINX does: "/docs?x=1" -> "/docs/?x=1".
+	// A folder we may not read gets 403 before the redirect, like NGINX.
 	if (req.path.back() != '/')
 	{
+		if (access(file.c_str(), R_OK) == -1)
+			return errorResponse(403, server);
 		Response response = errorResponse(301, server);
 		std::string location = encodePath(req.path) + "/";
 		if (!req.query.empty())
