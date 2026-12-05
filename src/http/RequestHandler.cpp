@@ -4,6 +4,28 @@
 
 #include <string>
 
+// The path written back as a URL, like NGINX: "/my docs" -> "/my%20docs".
+// Letters, digits, '/' and "-._~" stay; any other byte becomes %XX,
+// so a space, an 'ñ' or a line break can't break the Location header.
+static std::string encodePath(const std::string& path)
+{
+	const char* hex = "0123456789ABCDEF";
+	std::string encoded;
+	for (size_t i = 0; i < path.size(); i++)
+	{
+		unsigned char c = static_cast<unsigned char>(path[i]);
+		if (std::isalnum(c) || c == '/' || c == '-' || c == '.' || c == '_' || c == '~')
+			encoded += c;
+		else
+		{
+			encoded += '%';
+			encoded += hex[c >> 4];
+			encoded += hex[c & 15];
+		}
+	}
+	return encoded;
+}
+
 // The index file of a folder: "www/site-a/docs" -> "www/site-a/docs/index.html".
 // Its name is the location's index, or else the server's ("index.html" by default).
 static std::string indexFileOf(const std::string& folder, const LocationConfig& loc, const ServerConfig& server)
@@ -53,7 +75,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (req.path.back() != '/')
 	{
 		Response response = errorResponse(301, server);
-		std::string location = req.path + "/";
+		std::string location = encodePath(req.path) + "/";
 		if (!req.query.empty())
 			location += "?" + req.query;
 		response.headers["Location"] = location;
