@@ -44,6 +44,12 @@ int main(int argc, char **argv)
 	{
 		listeners = openListeners(servers);
 	}
+	catch (const ConfigError &e)
+	{
+		std::cerr << "webserv: " << configPath << ": line " << e.line()
+			<< ": " << e.what() << std::endl;
+		return 1;
+	}
 	catch (const std::exception &e)
 	{
 		std::cerr << "webserv: " << e.what() << std::endl;

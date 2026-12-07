@@ -11,14 +11,16 @@
 // One listen directive. address is a dotted IPv4 address or "localhost";
 // a bare "listen <port>;" stores "0.0.0.0". The parser accepts only decimal
 // ports in 1-65535 and checks the range before narrowing to unsigned short.
+// line is the config file line of this listen directive, for error messages.
 // A resolves the address with getaddrinfo and checks endpoint collisions (A8).
 struct ListenAddress
 {
 	std::string address;
 	unsigned short port;
+	int line;
 
-	ListenAddress(const std::string &host, unsigned short number)
-		: address(host), port(number) {}
+	ListenAddress(const std::string &host, unsigned short number, int line)
+		: address(host), port(number), line(line) {}
 };
 
 // One server block. Defaults follow the decided C1 contract (docs/config.md).

@@ -27,45 +27,53 @@ def config_file(*servers):
 
 def run_with_listens(*servers):
     with config_file(*servers) as path:
-        return run_webserv(path)
+        return run_webserv(path), path
 
 
-# Two listeners that resolve to the same interface:port stop webserv before any bind()
+# Two listeners that resolve to the same interface:port stop webserv before any bind().
+# config_file puts the listens of two servers on lines 2 and 5, of one server on lines 2 and 3.
+# The error is reported on the later line and names the earlier one.
 
 def test_exact_duplicate_is_an_error():
-    result = run_with_listens(f"127.0.0.1:{PORT}", f"127.0.0.1:{PORT}")
+    result, path = run_with_listens(f"127.0.0.1:{PORT}", f"127.0.0.1:{PORT}")
     assert result.returncode == 1, result.stderr
-    assert f"127.0.0.1:{PORT} conflicts with 127.0.0.1:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 5: 127.0.0.1:{PORT} conflicts with "
+            f"127.0.0.1:{PORT} on line 2") in result.stderr
 
 
 def test_wildcard_conflicts_with_specific_address():
-    result = run_with_listens(f"127.0.0.1:{PORT}", f"0.0.0.0:{PORT}")
+    result, path = run_with_listens(f"127.0.0.1:{PORT}", f"0.0.0.0:{PORT}")
     assert result.returncode == 1, result.stderr
-    assert f"127.0.0.1:{PORT} conflicts with 0.0.0.0:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 5: 0.0.0.0:{PORT} conflicts with "
+            f"127.0.0.1:{PORT} on line 2") in result.stderr
 
 
 def test_bare_port_conflicts_with_specific_address():
-    result = run_with_listens(f"{PORT}", f"127.0.0.1:{PORT}")
+    result, path = run_with_listens(f"{PORT}", f"127.0.0.1:{PORT}")
     assert result.returncode == 1, result.stderr
-    assert f"conflicts with 127.0.0.1:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 5: 127.0.0.1:{PORT} conflicts with "
+            f"0.0.0.0:{PORT} on line 2") in result.stderr
 
 
 def test_localhost_conflicts_with_its_resolved_address():
-    result = run_with_listens(f"localhost:{PORT}", f"127.0.0.1:{PORT}")
+    result, path = run_with_listens(f"localhost:{PORT}", f"127.0.0.1:{PORT}")
     assert result.returncode == 1, result.stderr
-    assert f"localhost:{PORT} conflicts with 127.0.0.1:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 5: 127.0.0.1:{PORT} conflicts with "
+            f"localhost:{PORT} on line 2") in result.stderr
 
 
 def test_exact_duplicate_inside_one_server_is_an_error():
-    result = run_with_listens((f"127.0.0.1:{PORT}", f"127.0.0.1:{PORT}"))
+    result, path = run_with_listens((f"127.0.0.1:{PORT}", f"127.0.0.1:{PORT}"))
     assert result.returncode == 1, result.stderr
-    assert f"127.0.0.1:{PORT} conflicts with 127.0.0.1:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 3: 127.0.0.1:{PORT} conflicts with "
+            f"127.0.0.1:{PORT} on line 2") in result.stderr
 
 
 def test_wildcard_inside_one_server_is_an_error():
-    result = run_with_listens((f"127.0.0.1:{PORT}", f"0.0.0.0:{PORT}"))
+    result, path = run_with_listens((f"127.0.0.1:{PORT}", f"0.0.0.0:{PORT}"))
     assert result.returncode == 1, result.stderr
-    assert f"127.0.0.1:{PORT} conflicts with 0.0.0.0:{PORT}" in result.stderr
+    assert (f"webserv: {path}: line 3: 0.0.0.0:{PORT} conflicts with "
+            f"127.0.0.1:{PORT} on line 2") in result.stderr
 
 
 # Listeners that do not overlap still start

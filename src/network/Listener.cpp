@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <stdexcept>
 #include <netinet/in.h>
+#include "ConfigError.hpp"
 
 struct ResolvedListener
 {
@@ -103,9 +104,7 @@ std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig>
 	for (const ServerConfig &server : servers)
 	{
 		for (const ListenAddress &addr : server.listen)
-		{
 			resolved.push_back(resolveListener(server, addr));
-		}
 	}
 	for (size_t i = 0; i < resolved.size(); ++i)
 	{
@@ -113,9 +112,10 @@ std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig>
 		{
 			if (overlaps(resolved[i].addr, resolved[j].addr))
 			{
-				std::string err = resolved[i].config->address + ":" + std::to_string(resolved[i].config->port)
-					+ " conflicts with " + resolved[j].config->address + ":" + std::to_string(resolved[j].config->port);
-				throw std::runtime_error(err);
+				std::string err = resolved[j].config->address + ":" + std::to_string(resolved[j].config->port)
+					+ " conflicts with " + resolved[i].config->address + ":" + std::to_string(resolved[i].config->port)
+					+ " on line " + std::to_string(resolved[i].config->line);
+				throw ConfigError(resolved[j].config->line, err);
 			}
 		}
 	}
