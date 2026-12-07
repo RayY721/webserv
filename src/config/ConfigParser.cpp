@@ -100,7 +100,7 @@ static ListenAddress parseListen(const std::string &value, int line)
 	std::size_t number = parseNumber(port, 65535, line, "port", port);
 	if (number == 0)
 		throw ConfigError(line, "port must be between 1 and 65535");
-	return ListenAddress(address, static_cast<unsigned short>(number));
+	return ListenAddress(address, static_cast<unsigned short>(number), line);
 }
 
 static bool isServerDirective(const std::string &name)
