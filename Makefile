@@ -16,13 +16,13 @@ OBJS = $(SRCS:.cpp=.o)
 DUMP_SRCS = tests/config_dump.cpp $(CONFIG_SRCS)
 DUMP_OBJS = $(DUMP_SRCS:.cpp=.o)
 
-REQUEST_DUMP_SRCS = tests/request_dump.cpp $(HTTP_SRCS)
+REQUEST_DUMP_SRCS = tests/request_dump.cpp $(HTTP_SRCS) src/network/ResponseWriter.cpp
 REQUEST_DUMP_OBJS = $(REQUEST_DUMP_SRCS:.cpp=.o)
 
-ROUTER_TEST_SRCS = tests/router_test.cpp $(HTTP_SRCS)
+ROUTER_TEST_SRCS = tests/router_test.cpp $(HTTP_SRCS) src/network/ResponseWriter.cpp
 ROUTER_TEST_OBJS = $(ROUTER_TEST_SRCS:.cpp=.o)
 
-STATIC_FILE_TEST_SRCS = tests/static_file_test.cpp $(HTTP_SRCS)
+STATIC_FILE_TEST_SRCS = tests/static_file_test.cpp $(HTTP_SRCS) src/network/ResponseWriter.cpp
 STATIC_FILE_TEST_OBJS = $(STATIC_FILE_TEST_SRCS:.cpp=.o)
 
 all: $(NAME)
