@@ -14,3 +14,4 @@ __pycache__/
 /request_dump
 /router_test
 /static_file_test
+/cgi_test

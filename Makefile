@@ -3,6 +3,7 @@ DUMP = config_dump
 REQUEST_DUMP = request_dump
 ROUTER_TEST = router_test
 STATIC_FILE_TEST = static_file_test
+CGI_TEST = cgi_test
 
 CXX = c++
 CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -Iinclude
@@ -10,7 +11,8 @@ CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -Iinclude
 CONFIG_SRCS = src/config/ConfigLexer.cpp src/config/ConfigParser.cpp
 NETWORK_SRCS = src/network/Listener.cpp src/network/Client.cpp src/network/EventLoop.cpp src/network/ResponseWriter.cpp
 HTTP_SRCS = src/http/RequestParser.cpp src/http/RequestHandler.cpp src/http/Router.cpp src/http/StaticFile.cpp
-SRCS = main.cpp $(CONFIG_SRCS) $(NETWORK_SRCS) $(HTTP_SRCS)
+CGI_SRCS = src/cgi/CgiRunner.cpp
+SRCS = main.cpp $(CONFIG_SRCS) $(NETWORK_SRCS) $(HTTP_SRCS) $(CGI_SRCS)
 OBJS = $(SRCS:.cpp=.o)
 
 DUMP_SRCS = tests/config_dump.cpp $(CONFIG_SRCS)
@@ -24,6 +26,9 @@ ROUTER_TEST_OBJS = $(ROUTER_TEST_SRCS:.cpp=.o)
 
 STATIC_FILE_TEST_SRCS = tests/static_file_test.cpp $(HTTP_SRCS) src/network/ResponseWriter.cpp
 STATIC_FILE_TEST_OBJS = $(STATIC_FILE_TEST_SRCS:.cpp=.o)
+
+CGI_TEST_SRCS = tests/cgi_test.cpp $(CONFIG_SRCS) $(CGI_SRCS)
+CGI_TEST_OBJS = $(CGI_TEST_SRCS:.cpp=.o)
 
 all: $(NAME)
 
@@ -42,14 +47,17 @@ $(ROUTER_TEST): $(ROUTER_TEST_OBJS)
 $(STATIC_FILE_TEST): $(STATIC_FILE_TEST_OBJS)
 	$(CXX) $(CXXFLAGS) $(STATIC_FILE_TEST_OBJS) -o $(STATIC_FILE_TEST)
 
+$(CGI_TEST): $(CGI_TEST_OBJS)
+	$(CXX) $(CXXFLAGS) $(CGI_TEST_OBJS) -o $(CGI_TEST)
+
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(DUMP_OBJS) $(REQUEST_DUMP_OBJS) $(ROUTER_TEST_OBJS) $(STATIC_FILE_TEST_OBJS)
+	rm -f $(OBJS) $(DUMP_OBJS) $(REQUEST_DUMP_OBJS) $(ROUTER_TEST_OBJS) $(STATIC_FILE_TEST_OBJS) $(CGI_TEST_OBJS)
 
 fclean: clean
-	rm -f $(NAME) $(DUMP) $(REQUEST_DUMP) $(ROUTER_TEST) $(STATIC_FILE_TEST)
+	rm -f $(NAME) $(DUMP) $(REQUEST_DUMP) $(ROUTER_TEST) $(STATIC_FILE_TEST) $(CGI_TEST)
 
 re: fclean all
 

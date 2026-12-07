@@ -173,8 +173,9 @@ written. They describe intended behavior, not tested implementation.
   argument selects another config file. Missing/unreadable config is a
   startup error (`webserv: cannot read config file '<path>'`, exit 1).
 - **Decided:** Demo files and directories (sample sites, error page, upload
-  directory, CGI script) are later work and do not block this format. Owners
-  are still to be named (see **Still open**).
+  directory, CGI script) are later work and do not block this format. Kunlei
+  owns them. `cgi-bin/test.py` (added by #73) is the CGI test script and a
+  future demo; it runs through HTTP only once CGI is routed.
 
 ### C2 — runtime structures (decided in #26 review)
 
@@ -198,8 +199,6 @@ that uses them.
 - **URL decoding of upload filenames:** no proposal yet. Decide whether a
   filename taken from the URI is percent-decoded before the directory part is
   removed (decoding first prevents `..%2F` tricks), and who implements it (B).
-- **Owners for demo assets:** name who adds `www/site-a`, `www/site-b`,
-  `www/errors/404.html`, `www/uploads`, and `cgi-bin/hello.py`.
 
 The original questions are kept below for reference; each is answered in
 **Decisions** above.
@@ -295,4 +294,5 @@ The original questions are kept below for reference; each is answered in
 - [x] C1's defaults, launch-folder-relative paths (C5), and explicit-`listen` rule are decided; the document and illustrative config reflect them.
 - [x] The C2 structure agreements from #26 are decided (path normalization, default `location /`, `Method` enum, immutable configs, `CgiProcess` ownership and clock).
 - [x] All ten directives have decided syntax, scope, defaults, and an example.
-- [ ] Still-open items (URL decoding of upload filenames, demo-asset owners) are decided.
+- [x] Demo-asset owner is decided (Kunlei).
+- [ ] Still-open items (URL decoding of upload filenames) are decided.
