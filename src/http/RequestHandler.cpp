@@ -36,8 +36,8 @@ static std::string encodePath(const std::string& path)
 
 // Text written safely inside HTML: "<b>" -> "&lt;b&gt;". The browser shows it
 // as text and never reads it as a tag. Without this, a file uploaded as
-// "<script>...</script>.txt" would run its code in the browser of anyone who
-// opens the folder listing (an XSS attack).
+// "<img src=x onerror=alert(1)>.txt" would run its code in the browser of
+// anyone who opens the folder listing (an XSS attack).
 static std::string htmlEscape(const std::string& text)
 {
 	std::string escaped;
@@ -58,8 +58,9 @@ static std::string htmlEscape(const std::string& text)
 }
 
 // The names inside a folder, for its listing, like NGINX: folders first (with
-// a final '/'), then files, each group in alphabetical order. Hidden names
-// (starting with '.') are left out. False if the folder can't be read.
+// a final '/'), then files, each group in byte order ("B" before "a").
+// Hidden names (starting with '.') and links to places we can't enter are
+// left out. False if the folder can't be read.
 static bool listFolder(const std::string& folder, std::vector<std::string>& names)
 {
 	std::error_code error;
@@ -74,10 +75,15 @@ static bool listFolder(const std::string& folder, std::vector<std::string>& name
 		std::string name = entry->path().filename().string();
 		if (name[0] != '.')
 		{
-			if (entry->is_directory(error))
-				folders.push_back(name + "/");
-			else
-				files.push_back(name);
+			bool isFolder = entry->is_directory(error);
+			// a link to a place we can't enter: left out, like NGINX
+			if (error != std::errc::permission_denied)
+			{
+				if (isFolder)
+					folders.push_back(name + "/");
+				else
+					files.push_back(name);
+			}
 		}
 		entry.increment(error);
 		if (error)
