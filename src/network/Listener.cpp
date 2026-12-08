@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <netinet/in.h>
 #include "ConfigError.hpp"
+#include "FdLimits.hpp"
 
 struct ResolvedListener
 {
@@ -51,6 +52,13 @@ static int bindListener(const ResolvedListener &rl)
 	if (sockfd == -1)
 	{
 		std::string err = err_prefix + "socket: " + std::strerror(errno);
+		throw std::runtime_error(err);
+	}
+
+	if (sockfd >= MAX_FDS)
+	{
+		std::string err = err_prefix + "socket: fd " + std::to_string(sockfd) + " is not below MAX_FDS (" + std::to_string(MAX_FDS) + ")";
+		close(sockfd);
 		throw std::runtime_error(err);
 	}
 
