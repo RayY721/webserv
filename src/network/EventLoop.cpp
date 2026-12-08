@@ -141,9 +141,9 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					if (status == ParseStatus::Done)
 					{
 						Response response = handleRequest(client.request, *client.server);
-						std::error_code ec;
 						if (!response.filePath.empty())
 						{
+							std::error_code ec;
 							client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
 							if (client.fileFd != -1)
 							{
