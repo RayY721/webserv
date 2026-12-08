@@ -22,8 +22,10 @@ struct Response
 	// It can contain '\0', so add data with its size, body.append(data, size), never as a char*.
 	std::string body;
 
-	// For big files: where the file is on disk, so part A sends it in pieces
-	// instead of loading it all into body. Empty: send body.
+	// A file on disk to send as the body, e.g. "www/site-a/big.bin".
+	// B sets it for every 200 static file and leaves body empty. A opens the file,
+	// takes Content-Length from its size and sends it in pieces; if A can't open it, A sends a 500.
+	// Not empty: body is ignored. Empty: send body.
 	std::string filePath;
 };
 
