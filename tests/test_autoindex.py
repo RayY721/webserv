@@ -21,16 +21,17 @@ def get(path):
 
 def remove(path):
     """Deletes a test file or folder, also if a test left it locked."""
-    if path.is_dir():
+    if path.is_dir() and not path.is_symlink():
         path.chmod(0o755)
         shutil.rmtree(path, ignore_errors=True)
-    elif path.exists():
+    elif path.exists() or path.is_symlink():
         path.unlink()
 
 
 def test_listing_like_nginx():
     names = ["b9_test_sub", "b9_test_b.txt", "b9_test_a.txt", "b9_test c.txt",
-             "<b9_test>.txt", ".b9_test_hidden"]
+             "<b9_test>.txt", "B9_test_upper.txt", 'b9_test_&".txt',
+             "b9_test_p%.txt", ".b9_test_hidden"]
     for name in names:
         remove(UPLOADS / name)
     try:
@@ -42,15 +43,18 @@ def test_listing_like_nginx():
             assert response.status == 200
             assert response.headers["content-type"] == "text/html"
             assert b"<title>Index of /uploads/</title>" in response.body
-            # "../" first, then folders, then files, each group in byte order;
-            # links encoded, names escaped
+            # "../" first, then folders, then files, each group in byte order
+            # ("B" before "a"); links encoded, names escaped
             lines = [
                 b'<a href="../">../</a>',
                 b'<a href="b9_test_sub/">b9_test_sub/</a>',
                 b'<a href="%3Cb9_test%3E.txt">&lt;b9_test&gt;.txt</a>',
+                b'<a href="B9_test_upper.txt">B9_test_upper.txt</a>',
                 b'<a href="b9_test%20c.txt">b9_test c.txt</a>',
+                b'<a href="b9_test_%26%22.txt">b9_test_&amp;&quot;.txt</a>',
                 b'<a href="b9_test_a.txt">b9_test_a.txt</a>',
                 b'<a href="b9_test_b.txt">b9_test_b.txt</a>',
+                b'<a href="b9_test_p%25.txt">b9_test_p%.txt</a>',
             ]
             positions = [response.body.find(line) for line in lines]
             assert -1 not in positions, response.body
@@ -60,6 +64,47 @@ def test_listing_like_nginx():
     finally:
         for name in names:
             remove(UPLOADS / name)
+
+
+def test_empty_folder_page_is_exact():
+    folder = UPLOADS / "b9_test_empty"
+    remove(folder)
+    try:
+        folder.mkdir()
+        with webserv(CONFIG, port=PORT):
+            response = get("/uploads/b9_test_empty/")
+            assert response.status == 200
+            assert response.body == (
+                b"<html>\n"
+                b"<head><title>Index of /uploads/b9_test_empty/</title></head>\n"
+                b"<body>\n"
+                b'<h1>Index of /uploads/b9_test_empty/</h1><hr><pre><a href="../">../</a>\n'
+                b"</pre><hr></body>\n"
+                b"</html>\n")
+    finally:
+        remove(folder)
+
+
+def test_symlinks():
+    folder = UPLOADS / "b9_test_links"
+    remove(folder)
+    try:
+        folder.mkdir()
+        (folder / "dir").mkdir()
+        (folder / "to_dir").symlink_to("dir")
+        (folder / "broken").symlink_to("nowhere")
+        (folder / "private").symlink_to("/root/b9_test")
+        with webserv(CONFIG, port=PORT):
+            body = get("/uploads/b9_test_links/").body
+            # a link to a folder is a folder; a broken link is a file, like NGINX
+            assert b'<a href="to_dir/">to_dir/</a>' in body
+            assert b'<a href="broken">broken</a>' in body
+            # a link to a place we can't enter is left out, like NGINX
+            # (root can enter /root, so this one is only checked for other users)
+            if os.geteuid() != 0:
+                assert b"private" not in body
+    finally:
+        remove(folder)
 
 
 def test_title_is_escaped():
