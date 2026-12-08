@@ -14,6 +14,7 @@
 #include "RequestParser.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseWriter.hpp"
+#include "FdLimits.hpp"
 
 static const int kPollTickMs = 1000;
 static const std::chrono::seconds kIdleLimit(60);
@@ -97,7 +98,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					int clientFd = accept(lit->first, nullptr, nullptr);
 					if (clientFd == -1)
 						continue;
-					if (fcntl(clientFd, F_SETFL, O_NONBLOCK) == -1)
+					if (clientFd >= MAX_FDS || fcntl(clientFd, F_SETFL, O_NONBLOCK) == -1)
 					{
 						close(clientFd);
 						continue;
