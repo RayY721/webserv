@@ -9,6 +9,8 @@ Client::Client(int fd, const ServerConfig* server) : fd(fd), server(server), las
 Client::~Client()
 {
 	close(fd);
+	if (fileFd != -1)
+		close(fileFd);
 }
 
 short Client::pollEvents() const
@@ -38,5 +40,9 @@ void Client::resetForNextRequest()
 	request = Request();
 	response = Response();
 	cgi.reset();
+	if (fileFd != -1)
+		close(fileFd);
+	fileFd = -1;
+	fileBytesLeft = 0;
 	closeAfterWrite = false;
 }
