@@ -147,11 +147,11 @@ static std::string indexFileOf(const std::string& folder, const std::string& nam
 }
 
 // The 200 Response with a file we already checked (checkFile said Ok).
-static Response fileResponse(const std::string& file, const ServerConfig& server)
+// Only the path is set, not the bytes: A opens the file and sends it in pieces.
+static Response fileResponse(const std::string& file)
 {
 	Response response;
-	if (!readWholeFile(file, response.body))
-		return errorResponse(500, server); // checkFile said Ok, but reading failed
+	response.filePath = file;
 	response.status = 200;
 	response.headers["Content-Type"] = contentTypeFor(file);
 	return response;
@@ -178,7 +178,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);
 	if (kind == FileCheck::Ok)
-		return fileResponse(file, server);
+		return fileResponse(file);
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
 	if (req.path.back() != '/')
@@ -194,7 +194,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	std::string index = indexFileOf(file, indexName);
 	FileCheck indexKind = checkFile(index);
 	if (indexKind == FileCheck::Ok)
-		return fileResponse(index, server);
+		return fileResponse(index);
 	// The index is a folder: 301 to it ("/docs/" -> "/docs/index.html/").
 	if (indexKind == FileCheck::Folder)
 		return redirectWithSlash(req.path + indexName, req.query, server);

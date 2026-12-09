@@ -15,9 +15,13 @@
 #include "RequestHandler.hpp"
 #include "ResponseWriter.hpp"
 #include "FdLimits.hpp"
+#include <filesystem>
+#include <cstddef>
+#include <algorithm>
 
 static const int kPollTickMs = 1000;
 static const std::chrono::seconds kIdleLimit(60);
+static const std::size_t kFileChunkSize = 64 * 1024;
 
 static void closeIdleClients(std::map<int, Client> &clients)
 {
@@ -136,7 +140,36 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					ParseStatus status = parseRequestHead(client.readBuffer, client.request, errorStatus);
 					if (status == ParseStatus::Done)
 					{
-						client.writeBuffer = serializeResponse(handleRequest(client.request, *client.server));
+						Response response = handleRequest(client.request, *client.server);
+						if (!response.filePath.empty())
+						{
+							std::error_code ec;
+							client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
+							if (client.fileFd >= MAX_FDS)
+							{
+								close(client.fileFd);
+								client.fileFd = -1;
+							}
+							if (client.fileFd != -1)
+							{
+								auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
+								if (!ec)
+								{
+									client.fileBytesLeft = fileSize;
+									client.writeBuffer = serializeHead(response, fileSize);
+								}
+								else
+								{
+									close(client.fileFd);
+									client.fileFd = -1;
+									client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+								}
+							}
+							else
+								client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+						}
+						else
+							client.writeBuffer = serializeResponse(response);
 						client.state = ClientState::WritingResponse;
 					}
 					else if (status == ParseStatus::Error)
@@ -158,8 +191,28 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					client.touch();
 					if (client.bytesSent == client.writeBuffer.size())
 					{
-						clients.erase(cit);
-						continue;
+						if (client.fileBytesLeft == 0)
+						{
+							clients.erase(cit);
+							continue;
+						}
+						else
+						{
+							std::size_t want = std::min(kFileChunkSize, client.fileBytesLeft);
+							char buf[kFileChunkSize];
+							ssize_t r = read(client.fileFd, buf, want);
+							if (r <= 0)
+							{
+								clients.erase(cit);
+								continue;
+							}
+							else
+							{
+								client.writeBuffer.assign(buf, r);
+								client.bytesSent = 0;
+								client.fileBytesLeft -= r;
+							}
+						}
 					}
 				}
 				if ((fds[i].revents & (POLLHUP | POLLERR)) && !(fds[i].revents & (POLLIN | POLLOUT)))

@@ -27,9 +27,9 @@ enum class ClientState
 // One connected client. Part A owns the loop; part B reads and writes
 // request and response.
 //
-// A Client owns its socket fd and closes it when destroyed. Copying is
-// forbidden, because two copies would close the same fd twice. Store clients
-// where they never move, and build them in place:
+// A Client owns its socket fd, and fileFd while it sends a file, and closes
+// both when destroyed. Copying is forbidden, because two copies would close
+// the same fds twice. Store clients where they never move, and build them in place:
 // 	std::map<int, Client> clients;
 // 	clients.try_emplace(fd, fd, server);
 class Client
@@ -56,8 +56,8 @@ class Client
 		bool isIdleLongerThan(std::chrono::seconds limit) const;
 
 		// Keep-alive: get ready for the next request on the same connection.
-		// Clears request, response, writeBuffer, bytesSent, cgi and closeAfterWrite,
-		// and sets the state to ReadingRequest. Keeps readBuffer: the bytes left in
+		// Clears request, response, writeBuffer, bytesSent, cgi, closeAfterWrite, and fileBytesLeft
+		// and sets the state to ReadingRequest. Closes fileFd. Keeps readBuffer: the bytes left in
 		// it may already be the start of the next request.
 		void resetForNextRequest();
 
@@ -68,6 +68,8 @@ class Client
 		std::string			readBuffer;			// Bytes received, not yet used by the parser.
 		std::string			writeBuffer;		// Response bytes to send.
 		std::size_t			bytesSent = 0;		// Bytes of writeBuffer already sent.
+		int					fileFd = -1;		// Fd of opened file, if any.
+		std::size_t			fileBytesLeft = 0;	// Bytes of the file still to read. 0: file done.
 		Clock::time_point	lastActivity;		// Set by the constructor and touch().
 
 		Request				request;

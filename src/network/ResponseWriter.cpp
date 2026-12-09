@@ -34,12 +34,18 @@ std::string reasonPhrase(int status)
 	else
 		return it->second;
 }
-std::string serializeResponse(const Response &response)
+
+std::string serializeHead(const Response &response, std::size_t contentLength)
 {
 	std::string statusLine = "HTTP/1.1 " + std::to_string(response.status) + " " + reasonPhrase(response.status) + "\r\n";
 	std::string headersFromB = "";
 	for (const auto &entry : response.headers)
 		headersFromB.append(entry.first + ": " + entry.second + "\r\n");
-	std::string contentLength = "Content-Length: " + std::to_string(response.body.size()) + "\r\n";
-	return statusLine + headersFromB + contentLength + "Connection: close\r\n" + "\r\n" + response.body;
+	std::string contentLengthStr = "Content-Length: " + std::to_string(contentLength) + "\r\n";
+	return statusLine + headersFromB + contentLengthStr + "Connection: close\r\n" + "\r\n";
+}
+
+std::string serializeResponse(const Response &response)
+{
+	return serializeHead(response, response.body.size()) + response.body;
 }
