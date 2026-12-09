@@ -6,6 +6,9 @@
 #include <string>
 #include <cctype>
 #include <unistd.h>
+#include <algorithm>
+#include <filesystem>
+#include <vector>
 
 // The path written back as a URL: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
@@ -29,6 +32,87 @@ static std::string encodePath(const std::string& path)
 		}
 	}
 	return encoded;
+}
+
+// Text written safely inside HTML: "<b>" -> "&lt;b&gt;". The browser shows it
+// as text and never reads it as a tag. Without this, a file uploaded as
+// "<img src=x onerror=alert(1)>.txt" would run its code in the browser of
+// anyone who opens the folder listing (an XSS attack).
+static std::string htmlEscape(const std::string& text)
+{
+	std::string escaped;
+	for (size_t i = 0; i < text.size(); i++)
+	{
+		if (text[i] == '<')
+			escaped += "&lt;";
+		else if (text[i] == '>')
+			escaped += "&gt;";
+		else if (text[i] == '&')
+			escaped += "&amp;";
+		else if (text[i] == '"')
+			escaped += "&quot;";
+		else
+			escaped += text[i];
+	}
+	return escaped;
+}
+
+// The names inside a folder, for its listing, like NGINX: folders first (with
+// a final '/'), then files, each group in byte order ("B" before "a").
+// Hidden names (starting with '.') and links to places we can't enter are
+// left out. False if the folder can't be read.
+static bool listFolder(const std::string& folder, std::vector<std::string>& names)
+{
+	std::error_code error;
+	std::filesystem::directory_iterator entry(folder, error);
+	if (error)
+		return false;
+
+	std::vector<std::string> folders;
+	std::vector<std::string> files;
+	while (entry != std::filesystem::directory_iterator())
+	{
+		std::string name = entry->path().filename().string();
+		if (name[0] != '.')
+		{
+			bool isFolder = entry->is_directory(error);
+			// a link to a place we can't enter: left out, like NGINX
+			if (error != std::errc::permission_denied)
+			{
+				if (isFolder)
+					folders.push_back(name + "/");
+				else
+					files.push_back(name);
+			}
+		}
+		entry.increment(error);
+		if (error)
+			return false;
+	}
+
+	std::sort(folders.begin(), folders.end());
+	std::sort(files.begin(), files.end());
+	names = folders;
+	for (size_t i = 0; i < files.size(); i++)
+		names.push_back(files[i]);
+	return true;
+}
+
+// The listing page of a folder, like NGINX's but without dates and sizes:
+// "../" and then a link for each name. path is what the client asked for
+// ("/uploads/"): it goes in the title, so it is escaped too.
+static Response listingResponse(const std::string& path, const std::vector<std::string>& names)
+{
+	std::string title = "Index of " + htmlEscape(path);
+	Response response;
+	response.status = 200;
+	response.headers["Content-Type"] = "text/html";
+	response.body = "<html>\n<head><title>" + title + "</title></head>\n";
+	response.body += "<body>\n<h1>" + title + "</h1><hr><pre><a href=\"../\">../</a>\n";
+	for (size_t i = 0; i < names.size(); i++)
+		response.body += "<a href=\"" + encodePath(names[i]) + "\">" + htmlEscape(names[i]) + "</a>\n";
+	response.body += "</pre><hr></body>\n</html>\n";
+	return response;
 }
 
 // The 301 to path with a final '/', like NGINX: "/docs?x=1" -> "/docs/?x=1".
@@ -78,6 +162,7 @@ static Response fileResponse(const std::string& file, const ServerConfig& server
 // path gives 404, a file we can't read gives 403.
 // B8: a folder asked for without the final '/' gets a 301 to the same path with it;
 // otherwise it sends its index file, or 403 if it has none we can send.
+// B9: with autoindex on and no index file, the folder's listing instead of 403.
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	const LocationConfig* loc = matchLocation(req.path, server);
@@ -126,7 +211,15 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	// The index is a FIFO, a device...: 404.
 	if (indexKind == FileCheck::Special)
 		return errorResponse(404, server);
-	// No index, or one we can't read: 403. The folder listing (autoindex) is B9.
+	// No index, and the location lists its folders: the listing, like NGINX.
+	if (indexKind == FileCheck::NotFound && loc->autoindex)
+	{
+		std::vector<std::string> names;
+		if (!listFolder(file, names))
+			return errorResponse(403, server);   // a folder we can't read
+		return listingResponse(req.path, names);
+	}
+	// No index, or one we can't read: 403, like NGINX.
 	return errorResponse(403, server);
 }
 
