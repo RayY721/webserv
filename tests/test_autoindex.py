@@ -87,23 +87,29 @@ def test_empty_folder_page_is_exact():
 
 def test_symlinks():
     folder = UPLOADS / "b9_test_links"
+    locked = folder / "locked"
     remove(folder)
     try:
         folder.mkdir()
         (folder / "dir").mkdir()
         (folder / "to_dir").symlink_to("dir")
         (folder / "broken").symlink_to("nowhere")
-        (folder / "private").symlink_to("/root/b9_test")
+        # a folder only root can enter, and a link to something inside it
+        (locked / "inner").mkdir(parents=True)
+        locked.chmod(0o000)
+        (folder / "private").symlink_to("locked/inner")
         with webserv(CONFIG, port=PORT):
             body = get("/uploads/b9_test_links/").body
             # a link to a folder is a folder; a broken link is a file, like NGINX
             assert b'<a href="to_dir/">to_dir/</a>' in body
             assert b'<a href="broken">broken</a>' in body
             # a link to a place we can't enter is left out, like NGINX
-            # (root can enter /root, so this one is only checked for other users)
+            # (root can enter any folder, so this one is only checked for other users)
             if os.geteuid() != 0:
                 assert b"private" not in body
     finally:
+        if locked.exists():
+            locked.chmod(0o755)
         remove(folder)
 
 
