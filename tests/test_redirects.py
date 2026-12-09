@@ -69,8 +69,8 @@ def test_every_redirect_code():
         with webserv(str(config), port=PORT):
             for code, phrase in codes:
                 response = get(f"/r{code}", port=PORT)
-                assert response.status == code
-                assert response.headers["location"] == "/new"
+                assert response.status == code, f"/r{code}"
+                assert response.headers["location"] == "/new", f"/r{code}"
                 assert f"<h1>{code} {phrase}</h1>".encode() in response.body
 
 
