@@ -27,9 +27,9 @@ enum class ClientState
 // One connected client. Part A owns the loop; part B reads and writes
 // request and response.
 //
-// A Client owns its socket fd and closes it when destroyed. Copying is
-// forbidden, because two copies would close the same fd twice. Store clients
-// where they never move, and build them in place:
+// A Client owns its socket fd, and fileFd while it sends a file, and closes
+// both when destroyed. Copying is forbidden, because two copies would close
+// the same fds twice. Store clients where they never move, and build them in place:
 // 	std::map<int, Client> clients;
 // 	clients.try_emplace(fd, fd, server);
 class Client
