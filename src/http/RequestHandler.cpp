@@ -170,9 +170,8 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (loc == nullptr)
 		return errorResponse(404, server);
 
-	// B10: a location with "return" sends the client to another address before
-	// anything on disk is looked at, like NGINX. The address is sent exactly as the
-	// config wrote it, and the query is not added: "/old?x=1" -> "/new".
+	// The return address is sent exactly as the config wrote it, without the
+	// query, like NGINX: "/old?x=1" -> "/new".
 	if (loc->return_status != 0)
 	{
 		Response response = errorResponse(loc->return_status, server);

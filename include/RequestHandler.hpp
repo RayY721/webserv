@@ -12,7 +12,7 @@
 // Otherwise, sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
 // A folder sends its index file, or its listing if it has none and autoindex
 // is on (else 403), or a 301 to the same path with a final '/' if it was asked
-// for without it
+// for without it.
 Response handleRequest(const Request& req, const ServerConfig& server);
 
 // What A (A5) calls when parseRequestHead says Error, or for any other error:
