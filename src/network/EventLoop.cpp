@@ -145,6 +145,11 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						{
 							std::error_code ec;
 							client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
+							if (client.fileFd >= MAX_FDS)
+							{
+								close(client.fileFd);
+								client.fileFd = -1;
+							}
 							if (client.fileFd != -1)
 							{
 								auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
