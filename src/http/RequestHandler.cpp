@@ -163,6 +163,7 @@ static Response fileResponse(const std::string& file, const ServerConfig& server
 // B8: a folder asked for without the final '/' gets a 301 to the same path with it;
 // otherwise it sends its index file, or 403 if it has none we can send.
 // B9: with autoindex on and no index file, the folder's listing instead of 403.
+// B10: a location with "return" sends its redirect right after B6a, before anything on disk.
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	const LocationConfig* loc = matchLocation(req.path, server);
