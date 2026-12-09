@@ -86,7 +86,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 
 	// B10: a location with "return" sends the client to another address before
 	// anything on disk is looked at, like NGINX. The address is sent exactly as the
-	// config wrote it, and the query is not added: "/viejo?x=1" -> "/nuevo".
+	// config wrote it, and the query is not added: "/old?x=1" -> "/new".
 	if (loc->return_status != 0)
 	{
 		Response response = errorResponse(loc->return_status, server);
