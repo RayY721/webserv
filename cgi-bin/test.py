@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Test CGI script (#73) and future demo asset. tests/cgi_test.cpp checks this
+# Test CGI script (#73, #74) and future demo asset. tests/cgi_test.cpp checks this
 # exact output: change both together. Prints the request method, the fds it
 # inherited, then echoes the request body unchanged.
 
@@ -24,7 +24,31 @@ def open_fds():
     return sorted(result)
 
 
+CGI_VARIABLES = ["GATEWAY_INTERFACE", "SERVER_PROTOCOL", "SERVER_PORT",
+                 "SERVER_SOFTWARE", "SERVER_NAME",
+                 "REQUEST_METHOD", "QUERY_STRING", "CONTENT_LENGTH",
+                 "CONTENT_TYPE", "REQUEST_URI", "SCRIPT_FILENAME",
+                 "SCRIPT_NAME", "PATH_INFO"]
+
+
+def env_report(body):
+    # Query "env" (#74): the CGI variables, every HTTP_* header, the body, and
+    # relative.txt opened by a relative path (works only in the script's folder).
+    names = [n for n in os.environ if n in CGI_VARIABLES or n.startswith("HTTP_")]
+    lines = ["%s=%s" % (n, os.environ[n]) for n in sorted(names)]
+    with open("relative.txt", "rb") as file:
+        relative = file.read()
+    return ("\n".join(lines) + "\nbody: ").encode() + body + b"\nrelative: " + relative
+
+
 body = sys.stdin.buffer.read()
+if os.environ.get("QUERY_STRING") == "env":
+    out = sys.stdout.buffer
+    out.write(b"Content-Type: text/plain\r\n\r\n")
+    out.write(env_report(body))
+    out.flush()
+    sys.exit(0)
+
 method = os.environ.get("REQUEST_METHOD", "none")
 fds = " ".join(str(fd) for fd in open_fds())
 
