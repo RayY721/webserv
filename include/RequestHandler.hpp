@@ -7,7 +7,9 @@
 
 // What A (A5) calls when parseRequestHead says Done: the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
-// Sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
+// A location with "return" sends its code (301, 302, 303, 307 or 308) with its target
+// as Location, before anything on disk is looked at.
+// Otherwise, sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
 // A folder sends its index file, or its listing if it has none and autoindex
 // is on (else 403), or a 301 to the same path with a final '/' if it was asked
 // for without it.

@@ -163,11 +163,21 @@ static Response fileResponse(const std::string& file)
 // B8: a folder asked for without the final '/' gets a 301 to the same path with it;
 // otherwise it sends its index file, or 403 if it has none we can send.
 // B9: with autoindex on and no index file, the folder's listing instead of 403.
+// B10: a location with "return" sends its redirect right after B6a, before anything on disk.
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	const LocationConfig* loc = matchLocation(req.path, server);
 	if (loc == nullptr)
 		return errorResponse(404, server);
+
+	// The return address is sent exactly as the config wrote it, without the
+	// query, like NGINX: "/old?x=1" -> "/new".
+	if (loc->return_status != 0)
+	{
+		Response response = errorResponse(loc->return_status, server);
+		response.headers["Location"] = loc->return_target;
+		return response;
+	}
 
 	std::string file = resolvePath(req.path, *loc, server);
 
