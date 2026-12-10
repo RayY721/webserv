@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <iostream>
 #include <poll.h>
+#include <stdexcept>
 #include <string>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -13,13 +14,14 @@
 #include <unistd.h>
 #include <vector>
 
+#include "CgiEnv.hpp"
 #include "CgiRunner.hpp"
 #include "ConfigParser.hpp"
 #include "FdLimits.hpp"
 
-// Test for C7, without the server: runs cgi-bin/test.py through startCgi()
-// with the interpreter from conf/default.conf, and drives both pipes with
-// poll() like the event loop will.
+// Test for C7 and C8, without the server: runs cgi-bin/test.py through
+// startCgi() with the interpreter from conf/default.conf, and drives both pipes
+// with poll() like the event loop will. Also checks buildCgiEnv and envPointers.
 // Build: make cgi_test   Run from the repo root: ./cgi_test   (exit 0 = all passed)
 
 static const char *SCRIPT = "cgi-bin/test.py";
@@ -59,13 +61,14 @@ static void closeFd(int& fd)
 // Runs one CGI with body on its stdin. Collecting the output and reaping the
 // child share one deadline. On any error or the deadline it returns early and
 // CgiProcess's destructor closes the pipes and kills and reaps the child.
-static CgiRun runCgi(const std::string& interpreter, const std::string& body)
+static CgiRun runCgi(const std::string& interpreter, const std::string& body,
+	std::vector<std::string> env = {}, const std::string& script = SCRIPT)
 {
 	CgiRun run;
 	CgiProcess cgi;
-	char *envp[] = {nullptr};
+	std::vector<char *> envp = envPointers(env);
 
-	if (!startCgi(cgi, interpreter, SCRIPT, envp))
+	if (!startCgi(cgi, interpreter, script, envp.data()))
 	{
 		run.error = "startCgi returned false";
 		return run;
@@ -170,6 +173,104 @@ static std::string shortened(const std::string& text)
 	return "\"" + text.substr(0, 120) + "...\" (" + std::to_string(text.size()) + " bytes)";
 }
 
+static bool hasEntry(const std::vector<std::string>& env, const std::string& entry)
+{
+	return std::find(env.begin(), env.end(), entry) != env.end();
+}
+
+static bool hasName(const std::vector<std::string>& env, const std::string& name)
+{
+	for (const std::string& entry : env)
+		if (entry.compare(0, name.size() + 1, name + "=") == 0)
+			return true;
+	return false;
+}
+
+static bool throwsInvalidArgument(const Request& request, int port)
+{
+	try
+	{
+		buildCgiEnv(request, SCRIPT, port);
+	}
+	catch (const std::invalid_argument&)
+	{
+		return true;
+	}
+	return false;
+}
+
+static void testBuildCgiEnv()
+{
+	Request get;
+	get.method = Method::Get;
+	get.path = "/cgi-bin/test.py";
+	get.target = "/cgi-bin/test.py";
+	get.version = "HTTP/1.1";
+	std::vector<std::string> env = buildCgiEnv(get, SCRIPT, 8080);
+	check("env: GET without body has CONTENT_LENGTH=0", hasEntry(env, "CONTENT_LENGTH=0"));
+	check("env: QUERY_STRING is set when empty", hasEntry(env, "QUERY_STRING="));
+	check("env: no CONTENT_TYPE without the header", !hasName(env, "CONTENT_TYPE"));
+
+	Request post = get;
+	post.method = Method::Post;
+	post.body = std::string("a\0b", 3);
+	post.headers["content-length"] = "3";
+	env = buildCgiEnv(post, SCRIPT, 8080);
+	check("env: CONTENT_LENGTH counts '\\0' bytes", hasEntry(env, "CONTENT_LENGTH=3"));
+	check("env: no HTTP_CONTENT_LENGTH", !hasName(env, "HTTP_CONTENT_LENGTH"));
+
+	check("env: no HTTP_PROXY without the header", !hasName(env, "HTTP_PROXY"));
+	check("env: SERVER_NAME is empty without Host", hasEntry(env, "SERVER_NAME="));
+
+	Request withProxy = get;
+	withProxy.headers["proxy"] = "evil.example:3128";
+	check("env: Proxy header is dropped (httpoxy)",
+		!hasName(buildCgiEnv(withProxy, SCRIPT, 8080), "HTTP_PROXY"));
+
+	const std::pair<const char *, const char *> hosts[] = {
+		{"localhost", "localhost"}, {"localhost:8080", "localhost"},
+		{"127.0.0.1:80", "127.0.0.1"}, {"[::1]:8080", "[::1]"}, {"[::1]", "[::1]"}};
+	for (const auto &host : hosts)
+	{
+		Request request = get;
+		request.headers["host"] = host.first;
+		check(std::string("env: Host ") + host.first + " gives SERVER_NAME=" + host.second,
+			hasEntry(buildCgiEnv(request, SCRIPT, 8080), std::string("SERVER_NAME=") + host.second));
+	}
+
+	Request unknown = get;
+	unknown.method = Method::Unknown;
+	check("env: Method::Unknown throws", throwsInvalidArgument(unknown, 8080));
+
+	for (int port : {-1, 0, 65536})
+		check("env: port " + std::to_string(port) + " throws", throwsInvalidArgument(get, port));
+	for (int port : {1, 65535})
+	{
+		bool ok = false;
+		try
+		{
+			ok = hasEntry(buildCgiEnv(get, SCRIPT, port), "SERVER_PORT=" + std::to_string(port));
+		}
+		catch (const std::exception&)
+		{
+		}
+		check("env: port " + std::to_string(port) + " is accepted", ok);
+	}
+}
+
+static void testEnvPointers()
+{
+	std::vector<std::string> empty;
+	std::vector<char *> pointers = envPointers(empty);
+	check("envPointers: empty env gives {nullptr}", pointers.size() == 1 && pointers[0] == nullptr);
+
+	std::vector<std::string> two = {"A=1", "B=2"};
+	pointers = envPointers(two);
+	check("envPointers: two entries then nullptr", pointers.size() == 3
+		&& pointers[0] == two[0].c_str() && pointers[1] == two[1].c_str()
+		&& pointers[2] == nullptr);
+}
+
 static void checkRun(const std::string& what, const CgiRun& run, const std::string& expected)
 {
 	check(what + ": finished", run.error.empty(), run.error);
@@ -264,6 +365,56 @@ int main()
 		for (int fd : extra)
 			close(fd);
 	}
+
+	// C8: the script sees the request in its environment and runs in its own
+	// folder (relative.txt is opened with a relative path).
+	{
+		Request request;
+		request.method = Method::Post;
+		request.path = "/cgi-bin/test.py";
+		request.target = "/cgi-bin/test.py?env";
+		request.query = "env";
+		request.version = "HTTP/1.1";
+		request.headers["content-type"] = "text/plain";
+		request.headers["content-length"] = "2";
+		request.headers["user-agent"] = "cgi_test";
+		request.headers["x-custom-header"] = "yes";
+		request.headers["host"] = "localhost:8080";
+		request.headers["proxy"] = "evil.example:3128";
+		request.body = "hi";
+		const std::string expected = "Content-Type: text/plain\r\n\r\n"
+			"CONTENT_LENGTH=2\n"
+			"CONTENT_TYPE=text/plain\n"
+			"GATEWAY_INTERFACE=CGI/1.1\n"
+			"HTTP_HOST=localhost:8080\n"
+			"HTTP_USER_AGENT=cgi_test\n"
+			"HTTP_X_CUSTOM_HEADER=yes\n"
+			"PATH_INFO=/cgi-bin/test.py\n"
+			"QUERY_STRING=env\n"
+			"REQUEST_METHOD=POST\n"
+			"REQUEST_URI=/cgi-bin/test.py?env\n"
+			"SCRIPT_FILENAME=cgi-bin/test.py\n"
+			"SCRIPT_NAME=/cgi-bin/test.py\n"
+			"SERVER_NAME=localhost\n"
+			"SERVER_PORT=8080\n"
+			"SERVER_PROTOCOL=HTTP/1.1\n"
+			"SERVER_SOFTWARE=webserv\n"
+			"body: hi\n"
+			"relative: read from the script folder\n";
+		checkRun("environment and working directory",
+			runCgi(interpreter, request.body, buildCgiEnv(request, SCRIPT, 8080)), expected);
+	}
+
+	CgiRun missingDir = runCgi(interpreter, "", {}, "cgi-bin/missing/test.py");
+	check("missing script folder: the run finishes", missingDir.error.empty(), missingDir.error);
+	check("missing script folder: no output", missingDir.output.empty(), shortened(missingDir.output));
+	check("missing script folder: non-zero exit status", !(missingDir.exited && missingDir.exitCode == 0));
+
+	struct stat info;
+	check("server's working directory is unchanged", stat("conf/default.conf", &info) == 0);
+
+	testBuildCgiEnv();
+	testEnvPointers();
 
 	CgiRun bad = runCgi("/nonexistent/python3", "");
 	check("bad interpreter: startCgi succeeds and the run finishes", bad.error.empty(), bad.error);

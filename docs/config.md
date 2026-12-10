@@ -128,20 +128,45 @@ written. They describe intended behavior, not tested implementation.
   selected location and its method is GET or POST and permitted by `methods`.
   Other files are served normally; DELETE does not run CGI. The CGI working
   directory is the script's own directory.
+- **Decided (C8):** the CGI child `chdir`s into the script's folder and gets
+  the script's basename as its argument. Its environment (`include/CgiEnv.hpp`)
+  has `GATEWAY_INTERFACE`, `SERVER_PROTOCOL`, `SERVER_PORT`,
+  `SERVER_SOFTWARE`, `SERVER_NAME` (the `Host` header without its port),
+  `REQUEST_METHOD`, `QUERY_STRING`, `CONTENT_LENGTH`, `CONTENT_TYPE`,
+  `REQUEST_URI`, `SCRIPT_FILENAME`, `SCRIPT_NAME`, `PATH_INFO`, and every
+  other header as `HTTP_<NAME>` (uppercase, `-` becomes `_`). Content-Type and
+  Content-Length are not repeated as `HTTP_*`: they are already `CONTENT_TYPE`
+  and `CONTENT_LENGTH` (RFC 3875 4.1.18). The `Proxy` header is dropped:
+  `HTTP_PROXY` is read by many HTTP libraries as their outgoing proxy
+  ("httpoxy"). `REMOTE_ADDR` and the real `SERVER_PORT` come with the
+  integration: `accept()` does not keep the client's address yet. Only Python
+  CGI is supported: php-cgi would need `REDIRECT_STATUS` and an absolute
+  `SCRIPT_FILENAME`. Environment values are passed through
+  unchanged: `SCRIPT_FILENAME` is the router's path as is, so a relative one
+  is relative to the launch folder and cannot be opened as is from the
+  child's working directory. RFC 3875 defines `PATH_INFO` as the extra path
+  after the script name; we provisionally use the whole request path for
+  `PATH_INFO` and `SCRIPT_NAME` based on reported tester behavior. This has
+  not yet been verified locally; check it with the tester when CGI is wired
+  into the server, and revisit both once routing supports `/x.py/extra`.
 
 ### C — parser and configuration (questions 11–16)
 
 - **Decided (C5, replaces the earlier config-directory rule):** relative
-  `root`, `error_page`, `upload_store`, and CGI executable paths are relative
-  to the folder webserv is started from, as with any relative path in a
-  program. The parser stores every path exactly as written and does no
+  `root`, `error_page`, and `upload_store` paths are relative to the folder
+  webserv is started from, as with any relative path in a program. CGI
+  executable paths must be absolute (C8): the CGI child runs in the script's
+  folder, where a relative path would point elsewhere, so the parser rejects
+  them. The parser stores every path exactly as written and does no
   resolution: the config-directory rule would need `getcwd`/`realpath` to give
   a stable path, and neither is authorized. Absolute paths stay absolute. The
   default server `root` of `.` means the launch folder. `conf/default.conf`
   uses paths such as `www/site-a`, so webserv must be started from the repo
   root. `index` is a filename within the mapped request directory, and
   redirect targets are URLs, not file paths. Because the paths are relative
-  to the launch folder, CGI code must not use one after `chdir`. Demo assets
+  to the launch folder, they are wrong after the CGI child's `chdir`: the
+  child gets the script's basename as its argument, and environment values
+  are passed through unchanged (see C8 above). Demo assets
   and startup availability checks remain later implementation work.
 - **Decided (C4b):** a location path must start with `/`, and two locations
   with the same normalized path in one server are a config error (the same

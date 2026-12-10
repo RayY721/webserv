@@ -194,6 +194,10 @@ static void applyLocationDirective(LocationConfig &location, std::set<std::strin
 			throw ConfigError(name.line, "invalid cgi extension '" + args[0] + "'");
 		if (location.cgi.count(args[0]))
 			throw ConfigError(name.line, "duplicate cgi for extension " + args[0]);
+		// The CGI child runs in the script's folder, where a relative path
+		// would point somewhere else.
+		if (args[1][0] != '/')
+			throw ConfigError(name.line, "cgi executable must be an absolute path '" + args[1] + "'");
 		location.cgi[args[0]] = args[1];
 		return;
 	}

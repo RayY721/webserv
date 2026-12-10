@@ -11,7 +11,7 @@ CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -Iinclude
 CONFIG_SRCS = src/config/ConfigLexer.cpp src/config/ConfigParser.cpp
 NETWORK_SRCS = src/network/Listener.cpp src/network/Client.cpp src/network/EventLoop.cpp src/network/ResponseWriter.cpp
 HTTP_SRCS = src/http/RequestParser.cpp src/http/RequestHandler.cpp src/http/Router.cpp src/http/StaticFile.cpp
-CGI_SRCS = src/cgi/CgiRunner.cpp
+CGI_SRCS = src/cgi/CgiRunner.cpp src/cgi/CgiEnv.cpp
 SRCS = main.cpp $(CONFIG_SRCS) $(NETWORK_SRCS) $(HTTP_SRCS) $(CGI_SRCS)
 OBJS = $(SRCS:.cpp=.o)
 

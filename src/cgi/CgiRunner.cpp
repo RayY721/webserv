@@ -17,7 +17,7 @@ static void closePipe(const int fds[2])
 // destroy the server's local objects (no stack unwinding); startCgi flushed
 // std::cout and std::cerr before fork(), so nothing is printed twice.
 [[noreturn]] static void runChild(int stdinFd, int stdoutFd,
-	char *const argv[], char *const envp[])
+	const std::string &dir, char *const argv[], char *const envp[])
 {
 	if (dup2(stdinFd, STDIN_FILENO) == -1 || dup2(stdoutFd, STDOUT_FILENO) == -1)
 		std::exit(1);
@@ -25,6 +25,9 @@ static void closePipe(const int fds[2])
 	// them: both original pipe ends, listening sockets, clients, other CGIs.
 	for (int fd = 3; fd < MAX_FDS; ++fd)
 		close(fd);
+	// Only the child changes folder: the server keeps its own working directory.
+	if (!dir.empty() && chdir(dir.c_str()) == -1)
+		std::exit(1);
 	execve(argv[0], argv, envp);
 	std::exit(1);
 }
@@ -32,6 +35,24 @@ static void closePipe(const int fds[2])
 bool startCgi(CgiProcess &cgi, const std::string &interpreter,
 	const std::string &script, char *const envp[])
 {
+	// All strings are built before pipe(): if an allocation throws here, there
+	// are no raw fds yet to leak.
+	// "cgi-bin/sub/x.py" -> dir "cgi-bin/sub", name "x.py"; "/x.py" -> dir "/";
+	// "x.py" -> no dir, the child stays in the current folder.
+	const std::string::size_type slash = script.rfind('/');
+	std::string dir;
+	std::string name = script;
+	if (slash != std::string::npos)
+	{
+		dir = (slash == 0) ? "/" : script.substr(0, slash);
+		name = script.substr(slash + 1);
+	}
+
+	// execve() takes char *const[] for historical reasons; it does not modify
+	// the strings.
+	char *argv[] = {const_cast<char *>(interpreter.c_str()),
+		const_cast<char *>(name.c_str()), nullptr};
+
 	int toChild[2];
 	int fromChild[2];
 
@@ -53,11 +74,6 @@ bool startCgi(CgiProcess &cgi, const std::string &interpreter,
 		return false;
 	}
 
-	// execve() takes char *const[] for historical reasons; it does not modify
-	// the strings.
-	char *argv[] = {const_cast<char *>(interpreter.c_str()),
-		const_cast<char *>(script.c_str()), nullptr};
-
 	std::cout.flush();
 	std::cerr.flush();
 	pid_t pid = fork();
@@ -68,7 +84,7 @@ bool startCgi(CgiProcess &cgi, const std::string &interpreter,
 		return false;
 	}
 	if (pid == 0)
-		runChild(toChild[0], fromChild[1], argv, envp);
+		runChild(toChild[0], fromChild[1], dir, argv, envp);
 
 	close(toChild[0]);
 	close(fromChild[1]);

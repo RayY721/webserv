@@ -253,6 +253,14 @@ def test_location_values():
     ]
 
 
+def test_relative_cgi_executable_is_rejected():
+    """The CGI child runs in the script's folder (#74), so a relative
+    executable would be looked up from there."""
+    stderr = assert_config_error(
+        "server {\n    listen 80;\n    location / {\n        cgi .py python3;\n    }\n}", 4)
+    assert "cgi executable must be an absolute path 'python3'" in stderr
+
+
 def test_every_redirect_code_is_accepted():
     for code in [301, 302, 303, 307, 308]:
         lines = locations_of(f"location / {{\n    return {code} /new;\n}}\n")
@@ -308,7 +316,7 @@ def test_server_directives_are_rejected_in_a_location():
 
 def test_duplicates_in_a_location_are_rejected():
     for first, second in [("root a;", "root b;"), ("methods GET;", "methods POST;"),
-                          ("cgi .py a;", "cgi .py b;"), ("autoindex on;", "autoindex off;")]:
+                          ("cgi .py /a;", "cgi .py /b;"), ("autoindex on;", "autoindex off;")]:
         location_error(f"location / {{\n    {first}\n    {second}\n}}\n", 5)
 
 def test_more_redirect_codes_are_rejected():
