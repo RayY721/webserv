@@ -117,7 +117,10 @@ written. They describe intended behavior, not tested implementation.
   method gets 405 with an `Allow` header listing permitted methods.
 - `return` takes precedence over file serving, uploads, and CGI. Supported
   redirect codes are 301, 302, 303, 307, and 308; other codes are a config
-  error. The target is copied to `Location` as a path or full URL.
+  error. The target is copied to `Location` as a path or full URL. The 405 for
+  a disallowed method comes first (B11, like NGINX's `limit_except`), so a
+  redirect only applies to the methods in `methods` (GET by default): a 307 or
+  308 meant for a POST needs `methods GET POST`.
 - Uploads require both `upload_store` and POST in `methods`; POST creates a
   file and returns 201. The filename is the form's filename, or the final URI
   segment for a raw body (`POST /uploads/notes.txt` -> `notes.txt`). Any
