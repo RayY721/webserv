@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <vector>
+#include <set>
 
 // The path written back as a URL: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
@@ -164,11 +165,47 @@ static Response fileResponse(const std::string& file)
 // otherwise it sends its index file, or 403 if it has none we can send.
 // B9: with autoindex on and no index file, the folder's listing instead of 403.
 // B10: a location with "return" sends its redirect right after B6a, before anything on disk.
+// B11: a method the location doesn't accept gets 405 with Allow, right after B6a and before B10.
+
+// Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
+static std::string methodName(Method method)
+{
+	if (method == Method::Get)
+		return "GET";
+	if (method == Method::Post)
+		return "POST";
+	if (method == Method::Delete)
+		return "DELETE";
+	return "";
+}
+
+// The methods of a location as an Allow value, in the order of the enum: "GET, POST".
+static std::string allowedList(const std::set<Method>& methods)
+{
+	std::string list;
+	for (Method method : methods)
+	{
+		if (!list.empty())
+			list += ", ";
+		list += methodName(method);
+	}
+	return list;
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	const LocationConfig* loc = matchLocation(req.path, server);
 	if (loc == nullptr)
 		return errorResponse(404, server);
+
+	// B11: a method the location doesn't accept gets 405, with the ones it does accept
+	// in Allow. It comes before B10's return, like NGINX's limit_except.
+	if (loc->methods.count(req.method) == 0)
+	{
+		Response response = errorResponse(405, server);
+		response.headers["Allow"] = allowedList(loc->methods);
+		return response;
+	}
 
 	// The return address is sent exactly as the config wrote it, without the
 	// query, like NGINX: "/old?x=1" -> "/new".

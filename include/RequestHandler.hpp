@@ -7,6 +7,7 @@
 
 // What A (A5) calls when parseRequestHead says Done: the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
+// A method the location doesn't accept gets 405, with the accepted ones in Allow.
 // A location with "return" sends its code (301, 302, 303, 307 or 308) with its target
 // as Location, before anything on disk is looked at.
 // Otherwise, sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
