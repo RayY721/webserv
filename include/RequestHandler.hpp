@@ -10,7 +10,13 @@
 // A method the location doesn't accept gets 405, with the accepted ones in Allow.
 // A location with "return" sends its code (301, 302, 303, 307 or 308) with its target
 // as Location, before anything on disk is looked at.
-// Otherwise, sends the file the path points to, with its Content-Type (404, 403 or 500 if it can't).
+// A DELETE removes what the path points to and gets 204 with no body: a file, or a
+// folder with everything inside if the path ends in '/' (409 without it, and 409 for a
+// file or a symlink asked for with '/'). A symlink itself is removed, never followed.
+// 404 if there is nothing, 403 if it can't be reached or its folder isn't writable,
+// 500 for any other failure (a folder only partly deleted, for example).
+// Otherwise, sends the file the path points to, with its Content-Type (404 or 403 if it
+// can't; part A sends a 500 if it then can't open it).
 // A folder sends its index file, or its listing if it has none and autoindex
 // is on (else 403), or a 301 to the same path with a final '/' if it was asked
 // for without it.

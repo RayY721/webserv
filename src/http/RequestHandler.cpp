@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <vector>
 #include <set>
+#include <system_error>
 
 // The path written back as a URL: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
@@ -166,6 +167,7 @@ static Response fileResponse(const std::string& file)
 // B9: with autoindex on and no index file, the folder's listing instead of 403.
 // B10: a location with "return" sends its redirect right after B6a, before anything on disk.
 // B11: a method the location doesn't accept gets 405 with Allow, right after B6a and before B10.
+// B12: a DELETE goes to deleteResponse right after resolvePath, instead of sending the file.
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -190,6 +192,45 @@ static std::string allowedList(const std::set<Method>& methods)
 		list += methodName(method);
 	}
 	return list;
+}
+
+// B12: deletes what file points to, like NGINX with dav_methods DELETE.
+// path is the URL: a folder is only deleted if it ends in '/' (else 409).
+static Response deleteResponse(const std::string& file, const std::string& path, const ServerConfig& server)
+{
+	// Without the final '/', so a symlink is looked at itself and never followed:     // NEW
+	// "link/" would mean what's inside the folder it points to, maybe outside the root. // NEW
+	std::string target = file;                                                         // NEW
+	while (target.size() > 1 && target.back() == '/')                                  // NEW
+		target.pop_back();                                                             // NEW
+	std::error_code error;
+	std::filesystem::file_status info = std::filesystem::symlink_status(target, error);
+	if (info.type() == std::filesystem::file_type::not_found)
+		return errorResponse(404, server);
+	if (error)
+		return errorResponse(403, server);	// we can't even look at it
+	bool isFolder = info.type() == std::filesystem::file_type::directory;               // NEW
+	if (isFolder && path.back() != '/')
+		return errorResponse(409, server);	// a folder asked for as a file
+	if (!isFolder && path.back() == '/')                                               // NEW
+		return errorResponse(409, server);	// a file or a link asked for as a folder  // NEW
+	if (isFolder)
+	{
+		std::filesystem::remove_all(target, error);
+		if (error)
+			return errorResponse(500, server);	// something inside couldn't be deleted
+	}
+	else
+	{
+		std::filesystem::remove(target, error);
+		if (error == std::errc::permission_denied || error == std::errc::operation_not_permitted)
+			return errorResponse(403, server);	// the folder it is in isn't writable
+		if (error)
+			return errorResponse(500, server);
+	}
+	Response response;
+	response.status = 204;
+	return response;
 }
 
 Response handleRequest(const Request& req, const ServerConfig& server)
@@ -217,6 +258,10 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	}
 
 	std::string file = resolvePath(req.path, *loc, server);
+
+	// B12: DELETE removes what file points to instead of sending it.
+	if (req.method == Method::Delete)
+		return deleteResponse(file, req.path, server);
 
 	FileCheck kind = checkFile(file);
 	// Nothing there, or not a regular file (a FIFO, a device...): 404, like NGINX.
@@ -267,8 +312,8 @@ Response errorResponse(int status, const ServerConfig& server)
 	Response response;
 	response.status = status;
 
-	// The page set in the config. Read here, not with fileResponse: if reading
-	// failed, fileResponse would call errorResponse again, and again...
+	// The page set in the config, read whole into body: error pages are sent with
+	// serializeResponse, which sends body and ignores filePath.
 	if (server.error_page.count(status) == 1)
 	{
 		const std::string& page = server.error_page.at(status);
