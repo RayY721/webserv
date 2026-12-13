@@ -192,8 +192,36 @@ static std::string allowedList(const std::set<Method>& methods)
 	return list;
 }
 
+// B13: see RequestHandler.hpp for what each status means. The checks follow NGINX's order.
+int bodyHeadersStatus(const Request& req, const ServerConfig& server)
+{
+	bool hasLength = req.headers.count("content-length") == 1;
+	if (req.headers.count("transfer-encoding") == 1)
+	{
+		if (req.version == "HTTP/1.0")
+			return 400;	// Transfer-Encoding doesn't exist in HTTP/1.0, so don't guess where the body ends
+		std::string encoding = req.headers.at("transfer-encoding");
+		for (std::size_t i = 0; i < encoding.size(); i++)
+			encoding[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(encoding[i])));
+		if (encoding != "chunked")
+			return 501;	// compressed or anything else: we can't decode it
+		if (hasLength)
+			return 400;	// two ways to say where the body ends (request smuggling)
+	}
+	// Safe: the parser only lets through 1 to 19 digits, up to 9223372036854775807
+	// (isContentLength), so stoull can't throw here.
+	if (hasLength && std::stoull(req.headers.at("content-length")) > server.client_max_body_size)
+		return 413;
+	return 0;
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
+	// B13: a body we can't accept is refused before anything else, like NGINX.
+	int bodyStatus = bodyHeadersStatus(req, server);
+	if (bodyStatus != 0)
+		return errorResponse(bodyStatus, server);
+
 	const LocationConfig* loc = matchLocation(req.path, server);
 	if (loc == nullptr)
 		return errorResponse(404, server);
