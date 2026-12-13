@@ -22,4 +22,8 @@ Response handleRequest(const Request& req, const ServerConfig& server);
 // or else a built-in one. The status stays the same either way.
 Response errorResponse(int status, const ServerConfig& server);
 
+// B13: 0 if the body the headers announce is acceptable, else the status to answer
+// (501, 400 or 413). Only looks at the headers, so it can run before the body is read.
+int bodyHeadersStatus(const Request& req, const ServerConfig& server);
+
 #endif
