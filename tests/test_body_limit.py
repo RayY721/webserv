@@ -1,0 +1,114 @@
+"""Checks on the body size limit and body headers (B13), like NGINX 1.24:
+- a Content-Length over client_max_body_size gets 413 before anything else
+  (before 404, 405 and return), decided from the header alone;
+- exactly the limit is accepted;
+- a Transfer-Encoding other than chunked gets 501, chunked together with
+  Content-Length gets 400 (request smuggling);
+- no length at all means no body (RFC 9112): no 411."""
+
+import tempfile
+from pathlib import Path
+
+from helpers import send, webserv
+
+PORT = 8100
+LIMIT = 100
+
+# / only allows GET, /up allows POST, /old redirects. PORT, ROOT and LIMIT are replaced when the test writes the file.
+LIMIT_CONFIG = """server {
+    listen 127.0.0.1:PORT;
+    root ROOT;
+    client_max_body_size LIMIT;
+    location / { methods GET; }
+    location /up { methods GET POST; }
+    location /old { return 301 /new; }
+}
+"""
+
+
+def request(method, path, extra="", body=""):
+    """Sends method path with extra header lines and a body, and returns the Response."""
+    return send(f"{method} {path} HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n{body}", port=PORT)
+
+
+def setup(root):
+    """Writes the config and two files into root, and returns the config."""
+    config = root / "limit.conf"
+    text = LIMIT_CONFIG.replace("PORT", str(PORT)).replace("ROOT", str(root)).replace("LIMIT", str(LIMIT))
+    config.write_text(text)
+    (root / "index.html").write_text("index")
+    (root / "up").mkdir()
+    (root / "up" / "a.txt").write_text("a")
+    return config
+
+
+def test_too_big_gets_413():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # Refused from the header alone, so no body is sent.
+            response = request("POST", "/up/a.txt", extra=f"Content-Length: {LIMIT + 1}\r\n")
+            assert response.status == 413
+            assert b"<h1>413 Content Too Large</h1>" in response.body
+
+
+def test_413_comes_before_404_405_and_return():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        too_big = f"Content-Length: {LIMIT + 1}\r\n"
+        with webserv(str(config), port=PORT):
+            assert request("POST", "/nada", extra=too_big).status == 413          # else 404
+            assert request("POST", "/index.html", extra=too_big).status == 413    # else 405
+            assert request("POST", "/old", extra=too_big).status == 413           # else 301
+
+
+def test_limit_itself_is_accepted():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            response = request("GET", "/up/a.txt", extra=f"Content-Length: {LIMIT}\r\n", body="x" * LIMIT)
+            assert response.status == 200
+
+
+def test_other_transfer_encoding_gets_501():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            assert request("POST", "/up/a.txt", extra="Transfer-Encoding: gzip\r\n").status == 501
+
+
+def test_chunked_with_content_length_gets_400():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        both = "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n"
+        with webserv(str(config), port=PORT):
+            assert request("POST", "/up/a.txt", extra=both, body="0\r\n\r\n").status == 400
+
+
+def test_chunked_in_any_case_is_accepted():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # "0\r\n\r\n" is an empty chunked body: one chunk of size 0.
+            response = request("GET", "/up/a.txt", extra="Transfer-Encoding: Chunked\r\n", body="0\r\n\r\n")
+            assert response.status == 200
+
+
+def test_no_length_is_not_refused():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # No Content-Length and no Transfer-Encoding: no body, so nothing to refuse (no 411).
+            # The exact answer will change with uploads (B14), so only B13's codes are checked.
+            response = request("POST", "/up/a.txt")
+            assert response.status not in (400, 411, 413, 501)
+
+
+def test_evaluation_curl_under_the_limit():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        body = "BODY IS HERE"
+        extra = f"Content-Type: plain/text\r\nContent-Length: {len(body)}\r\n"
+        with webserv(str(config), port=PORT):
+            # Any success code: today 200, with uploads (B14) it may be another one.
+            assert request("POST", "/up/a.txt", extra=extra, body=body).status < 400
