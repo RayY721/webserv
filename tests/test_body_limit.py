@@ -4,6 +4,7 @@
 - exactly the limit is accepted;
 - a Transfer-Encoding other than chunked gets 501, chunked together with
   Content-Length gets 400 (request smuggling);
+- Transfer-Encoding in an HTTP/1.0 request gets 400 (it doesn't exist in 1.0);
 - no length at all means no body (RFC 9112): no 411."""
 
 import tempfile
@@ -112,3 +113,32 @@ def test_evaluation_curl_under_the_limit():
         with webserv(str(config), port=PORT):
             # Any success code: today 200, with uploads (B14) it may be another one.
             assert request("POST", "/up/a.txt", extra=extra, body=body).status < 400
+
+
+def test_transfer_encoding_in_http10_gets_400():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # request() always writes HTTP/1.1, so these are written by hand.
+            chunked = "POST /up/a.txt HTTP/1.0\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+            gzip = "POST /up/a.txt HTTP/1.0\r\nHost: localhost\r\nTransfer-Encoding: gzip\r\n\r\n"
+            assert send(chunked, port=PORT).status == 400
+            assert send(gzip, port=PORT).status == 400    # 400 before 501, like NGINX
+
+
+def test_biggest_content_length_gets_413():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # The biggest value the parser lets through: stoull must handle it without crashing.
+            response = request("POST", "/up/a.txt", extra="Content-Length: 9223372036854775807\r\n")
+            assert response.status == 413
+
+
+def test_501_comes_before_404_and_return():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        gzip = "Transfer-Encoding: gzip\r\n"
+        with webserv(str(config), port=PORT):
+            assert request("POST", "/nada", extra=gzip).status == 501    # else 404
+            assert request("POST", "/old", extra=gzip).status == 501     # else 301

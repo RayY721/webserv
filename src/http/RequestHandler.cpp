@@ -192,15 +192,14 @@ static std::string allowedList(const std::set<Method>& methods)
 	return list;
 }
 
-// B13: what the headers say about the body, checked before reading it, like NGINX.
-// 501 for a Transfer-Encoding other than chunked, 400 for chunked together with
-// Content-Length, 413 for a Content-Length over client_max_body_size, else 0.
-// With neither header there is no body (RFC 9112), so there's nothing to check.
+// B13: see RequestHandler.hpp for what each status means. The checks follow NGINX's order.
 int bodyHeadersStatus(const Request& req, const ServerConfig& server)
 {
 	bool hasLength = req.headers.count("content-length") == 1;
 	if (req.headers.count("transfer-encoding") == 1)
 	{
+		if (req.version == "HTTP/1.0")
+			return 400;	// Transfer-Encoding doesn't exist in HTTP/1.0, so don't guess where the body ends
 		std::string encoding = req.headers.at("transfer-encoding");
 		for (std::size_t i = 0; i < encoding.size(); i++)
 			encoding[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(encoding[i])));
@@ -209,6 +208,8 @@ int bodyHeadersStatus(const Request& req, const ServerConfig& server)
 		if (hasLength)
 			return 400;	// two ways to say where the body ends (request smuggling)
 	}
+	// Safe: the parser only lets through 1 to 19 digits, up to 9223372036854775807
+	// (isContentLength), so stoull can't throw here.
 	if (hasLength && std::stoull(req.headers.at("content-length")) > server.client_max_body_size)
 		return 413;
 	return 0;
