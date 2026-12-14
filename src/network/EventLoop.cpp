@@ -97,12 +97,14 @@ static void buildResponse(Client& client)
 
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 {
+	// A client that closes mid-send must not kill the server: send() then just returns -1.
 	signal(SIGPIPE, SIG_IGN);
 
 	std::map<int, Client> clients;
 
 	while(true)
 	{
+		// Rebuilt every round: the clients and what each waits for (its state) change between rounds.
 		std::vector<pollfd> fds;
 		try
 		{
@@ -117,6 +119,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			continue;
 		}
 
+		// The only place the loop waits. The timeout lets the idle sweep run when no fd is ready.
 		int ready = poll(fds.data(), fds.size(), kPollTickMs);
 		if (ready == -1)
 		{
@@ -128,6 +131,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			if (fds[i].revents == 0)
 				continue;
 
+			// Listening socket: POLLIN means a new connection is waiting to be accepted.
 			auto lit = listeners.find(fds[i].fd);
 			if (lit != listeners.end())
 			{
@@ -136,6 +140,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					int clientFd = accept(lit->first, nullptr, nullptr);
 					if (clientFd == -1)
 						continue;
+					// Over MAX_FDS the client would not fit in the fds limit, so drop it right away.
 					if (clientFd >= MAX_FDS || fcntl(clientFd, F_SETFL, O_NONBLOCK) == -1)
 					{
 						close(clientFd);
@@ -160,6 +165,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			Client &client = cit->second;
 			try
 			{
+				// Client socket readable: one recv() per round, then parse as far as the bytes allow.
 				if (fds[i].revents & POLLIN)
 				{
 					int errorStatus = 0;
@@ -190,6 +196,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 							}
 						}
 					}
+					// Not "else if": a head that just finished may have its body already in readBuffer, and poll would not wake us for it.
 					if (client.state == ClientState::ReadingBody)
 					{
 						status = parseRequestBody(client.readBuffer, client.request, client.bodyReader, errorStatus);
@@ -199,6 +206,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 							client.state = ClientState::WritingResponse;
 						}
 					}
+					// One place for the errors of the head, the body headers and the body.
 					if (status == ParseStatus::Error)
 					{
 						client.writeBuffer = serializeResponse(errorResponse(errorStatus, *client.server));
@@ -206,6 +214,8 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					}
 					client.touch();
 				}
+
+				// Client socket writable: one send() per round. A file goes out in chunks, read only when writeBuffer is empty, so memory stays small.
 				if (fds[i].revents & POLLOUT)
 				{
 					ssize_t n = send(fds[i].fd, client.writeBuffer.data() + client.bytesSent, client.writeBuffer.size() - client.bytesSent, 0);
@@ -242,6 +252,8 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						}
 					}
 				}
+
+				// Hang-up or error with nothing left to read or write: the client is gone.
 				if ((fds[i].revents & (POLLHUP | POLLERR)) && !(fds[i].revents & (POLLIN | POLLOUT)))
 				{
 					clients.erase(cit);
@@ -258,6 +270,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 				clients.erase(cit);
 			}
 		}
+		// After every round, also when poll timed out: 408 or close for clients idle too long.
 		closeIdleClients(clients);
 	}
 }
