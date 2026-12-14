@@ -8,8 +8,8 @@
 
 #include "CgiProcess.hpp"
 #include "Request.hpp"
+#include "RequestParser.hpp"
 #include "Response.hpp"
-
 #include "ServerConfig.hpp"
 
 // Where a client is in its life. Each client is in exactly one state, and the
@@ -17,10 +17,11 @@
 // See "Client states" in the sprint plan.
 enum class ClientState
 {
-	ReadingRequest,		// Wait for POLLIN until the request is complete.	Next: Processing
+	ReadingHead,		// Wait for POLLIN until the head is complete.		Next: ReadingBody or WritingResponse (error)
+	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: Processing or WritingResponse (error)
 	Processing,			// B builds the Response. No socket I/O.			Next: WritingResponse or WaitingCgi
 	WaitingCgi,			// Wait on the CGI pipes, not on this socket.		Next: WritingResponse
-	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, or ReadingRequest (keep-alive)
+	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, or ReadingHead (keep-alive)
 	Closing				// Nothing to wait for: the loop removes the client.
 };
 
@@ -46,7 +47,7 @@ class Client
 		Client& operator=(const Client&) = delete;
 
 		// The poll() events this client needs now, from its state:
-		// POLLIN while ReadingRequest, POLLOUT while WritingResponse, 0 otherwise.
+		// POLLIN while ReadingHead or ReadingBody, POLLOUT while WritingResponse, 0 otherwise.
 		// poll() reports POLLHUP and POLLERR whatever we ask for.
 		short pollEvents() const;
 
@@ -56,14 +57,14 @@ class Client
 		bool isIdleLongerThan(std::chrono::seconds limit) const;
 
 		// Keep-alive: get ready for the next request on the same connection.
-		// Clears request, response, writeBuffer, bytesSent, cgi, closeAfterWrite, and fileBytesLeft
-		// and sets the state to ReadingRequest. Closes fileFd. Keeps readBuffer: the bytes left in
+		// Clears request, response, bodyReader, writeBuffer, bytesSent, cgi, closeAfterWrite, and fileBytesLeft
+		// and sets the state to ReadingHead. Closes fileFd. Keeps readBuffer: the bytes left in
 		// it may already be the start of the next request.
 		void resetForNextRequest();
 
 		const int			fd;
 		const ServerConfig*	server;				// Not owned. Set at accept(), never changes.
-		ClientState			state = ClientState::ReadingRequest;
+		ClientState			state = ClientState::ReadingHead;
 
 		std::string			readBuffer;			// Bytes received, not yet used by the parser.
 		std::string			writeBuffer;		// Response bytes to send.
@@ -74,6 +75,7 @@ class Client
 
 		Request				request;
 		Response			response;
+		BodyReader			bodyReader;
 
 		std::unique_ptr<CgiProcess> cgi;		// Empty when no CGI is running.
 		bool				closeAfterWrite = false;	// true: Closing after the response.

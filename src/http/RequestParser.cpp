@@ -2,6 +2,8 @@
 
 #include <cctype>
 #include <vector>
+#include <algorithm>
+#include <cstdint>
 
 // Every rule here was checked against NGINX 1.24 with tests/compare_nginx.py.
 
@@ -512,4 +514,154 @@ ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus
 	req = parsed;
 	buffer.erase(0, start);
 	return ParseStatus::Done;
+}
+
+void startBody(const Request& req, BodyReader& reader, std::size_t maxBodySize)
+{
+	reader.maxSize = maxBodySize;
+
+	if (req.headers.count("transfer-encoding"))
+	{
+		reader.state = BodyState::ReadingSize;
+	}
+	else if (req.headers.count("content-length"))
+	{
+		unsigned long long length = std::stoull(req.headers.at("content-length"));
+		if (length > 0)
+		{
+			reader.state = BodyState::ReadingFixed;
+			reader.bytesLeft = length;
+		}
+	}
+}
+
+// "1A" -> 26. False (later 400) for an empty text, a character that is not
+// a hex digit, or a value too big for size_t.
+static bool parseHexSize(const std::string& text, std::size_t& size)
+{
+	if (text.empty())
+		return false;
+	size = 0;
+	for (char c: text)
+	{
+		unsigned char u = static_cast<unsigned char>(c);
+		if (!std::isxdigit(u))
+			return false;
+		std::size_t digit = std::isdigit(u) ? u - '0' : std::tolower(u) - 'a' + 10;
+		if (size > (SIZE_MAX - digit) / 16)
+			return false;
+		size = size * 16 + digit;
+	}
+	return true;
+}
+
+// Finds the line at the start of buffer: end is its length, without "\r\n".
+// NeedMore: no "\r\n" yet. Error: the line is longer than MAX_HEADER_LINE
+// (finished or not), so the caller answers 400. Done: end is set.
+static ParseStatus findBodyLine(const std::string& buffer, std::size_t& end)
+{
+	end = buffer.find("\r\n");
+	if (end == std::string::npos)
+	{
+		if (buffer.size() > MAX_HEADER_LINE)
+			return ParseStatus::Error;
+		return ParseStatus::NeedMore;
+	}
+	if (end > MAX_HEADER_LINE)
+		return ParseStatus::Error;
+	return ParseStatus::Done;
+}
+
+ParseStatus parseRequestBody(std::string& buffer, Request& req, BodyReader& reader, int& errorStatus)
+{
+	while (true)
+	{
+		if (reader.state == BodyState::ReadingFixed)
+		{
+			std::size_t n = std::min(buffer.size(), reader.bytesLeft);
+			req.body.append(buffer, 0, n);
+			buffer.erase(0, n);
+			reader.bytesLeft -= n;
+			if (reader.bytesLeft == 0)
+			{
+				reader.state = BodyState::Done;
+				return ParseStatus::Done;
+			}
+			return ParseStatus::NeedMore;
+		}
+		else if (reader.state == BodyState::ReadingSize)
+		{
+			std::size_t end;
+			ParseStatus bodyLine = findBodyLine(buffer, end);
+			if (bodyLine == ParseStatus::Error)
+				errorStatus = 400;
+			if (bodyLine != ParseStatus::Done)
+				return bodyLine;
+			std::string line = buffer.substr(0, end);
+			std::string sizeText = line.substr(0, line.find(';'));
+			std::size_t size;
+			if (!parseHexSize(sizeText, size))
+			{
+				errorStatus = 400;
+				return ParseStatus::Error;
+			}
+			if (size > reader.maxSize - req.body.size())
+			{
+				errorStatus = 413;
+				return ParseStatus::Error;
+			}
+			buffer.erase(0, end + 2);
+			if (size == 0)
+				reader.state = BodyState::ReadingTrailers;
+			else
+			{
+				reader.state = BodyState::ReadingData;
+				reader.bytesLeft = size;
+			}
+		}
+		else if (reader.state == BodyState::ReadingData)
+		{
+			std::size_t n = std::min(buffer.size(), reader.bytesLeft);
+			req.body.append(buffer, 0, n);
+			buffer.erase(0, n);
+			reader.bytesLeft -= n;
+			if (reader.bytesLeft == 0)
+				reader.state = BodyState::ReadingCRLF;
+			else
+				return ParseStatus::NeedMore;
+		}
+		else if (reader.state == BodyState::ReadingCRLF)
+		{
+			if (buffer.size() < 2)
+				return ParseStatus::NeedMore;
+			if (buffer.compare(0, 2, "\r\n") == 0)
+			{
+				buffer.erase(0, 2);
+				reader.state = BodyState::ReadingSize;
+			}
+			else
+			{
+				errorStatus = 400;
+				return ParseStatus::Error;
+			}
+		}
+		else if (reader.state == BodyState::ReadingTrailers)
+		{
+			std::size_t end;
+			ParseStatus bodyLine = findBodyLine(buffer, end);
+			if (bodyLine == ParseStatus::Error)
+				errorStatus = 400;
+			if (bodyLine != ParseStatus::Done)
+				return bodyLine;
+			if (end == 0)
+			{
+				buffer.erase(0, 2);
+				reader.state = BodyState::Done;
+				return ParseStatus::Done;
+			}
+			buffer.erase(0, end + 2);
+		}
+		else
+			return ParseStatus::Done;
+	}
 }

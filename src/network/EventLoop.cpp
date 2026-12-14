@@ -35,11 +35,11 @@ static void closeIdleClients(std::map<int, Client> &clients)
 				++it;
 				continue;
 			}
-			if ((client.state == ClientState::ReadingRequest && client.readBuffer.empty()) || client.state == ClientState::WritingResponse)
+			if ((client.state == ClientState::ReadingHead && client.readBuffer.empty()) || client.state == ClientState::WritingResponse)
 			{
 				it = clients.erase(it);
 			}
-			else if (client.state == ClientState::ReadingRequest && !client.readBuffer.empty())
+			else if ((client.state == ClientState::ReadingHead && !client.readBuffer.empty()) || client.state == ClientState::ReadingBody)
 			{
 				client.writeBuffer = serializeResponse(errorResponse(408, *client.server));
 				client.state = ClientState::WritingResponse;
@@ -59,6 +59,40 @@ static void closeIdleClients(std::map<int, Client> &clients)
 			it = clients.erase(it);
 		}
 	}
+}
+
+static void buildResponse(Client& client)
+{
+	Response response = handleRequest(client.request, *client.server);
+	if (!response.filePath.empty())
+	{
+		std::error_code ec;
+		client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
+		if (client.fileFd >= MAX_FDS)
+		{
+			close(client.fileFd);
+			client.fileFd = -1;
+		}
+		if (client.fileFd != -1)
+		{
+			auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
+			if (!ec)
+			{
+				client.fileBytesLeft = fileSize;
+				client.writeBuffer = serializeHead(response, fileSize);
+			}
+			else
+			{
+				close(client.fileFd);
+				client.fileFd = -1;
+				client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+			}
+		}
+		else
+			client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+	}
+	else
+		client.writeBuffer = serializeResponse(response);
 }
 
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
@@ -137,42 +171,35 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						continue;
 					}
 					client.readBuffer.append(tmp, n);
-					ParseStatus status = parseRequestHead(client.readBuffer, client.request, errorStatus);
-					if (status == ParseStatus::Done)
+					ParseStatus status = ParseStatus::NeedMore;
+					if (client.state == ClientState::ReadingHead)
 					{
-						Response response = handleRequest(client.request, *client.server);
-						if (!response.filePath.empty())
+						status = parseRequestHead(client.readBuffer, client.request, errorStatus);
+						if (status == ParseStatus::Done)
 						{
-							std::error_code ec;
-							client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
-							if (client.fileFd >= MAX_FDS)
+							int error = bodyHeadersStatus(client.request, *client.server);
+							if (error != 0)
 							{
-								close(client.fileFd);
-								client.fileFd = -1;
-							}
-							if (client.fileFd != -1)
-							{
-								auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
-								if (!ec)
-								{
-									client.fileBytesLeft = fileSize;
-									client.writeBuffer = serializeHead(response, fileSize);
-								}
-								else
-								{
-									close(client.fileFd);
-									client.fileFd = -1;
-									client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
-								}
+								errorStatus = error;
+								status = ParseStatus::Error;
 							}
 							else
-								client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+							{
+								startBody(client.request, client.bodyReader, client.server->client_max_body_size);
+								client.state = ClientState::ReadingBody;
+							}
 						}
-						else
-							client.writeBuffer = serializeResponse(response);
-						client.state = ClientState::WritingResponse;
 					}
-					else if (status == ParseStatus::Error)
+					if (client.state == ClientState::ReadingBody)
+					{
+						status = parseRequestBody(client.readBuffer, client.request, client.bodyReader, errorStatus);
+						if (status == ParseStatus::Done)
+						{
+							buildResponse(client);
+							client.state = ClientState::WritingResponse;
+						}
+					}
+					if (status == ParseStatus::Error)
 					{
 						client.writeBuffer = serializeResponse(errorResponse(errorStatus, *client.server));
 						client.state = ClientState::WritingResponse;
