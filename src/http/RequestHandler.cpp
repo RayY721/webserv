@@ -198,22 +198,22 @@ static std::string allowedList(const std::set<Method>& methods)
 // path is the URL: a folder is only deleted if it ends in '/' (else 409).
 static Response deleteResponse(const std::string& file, const std::string& path, const ServerConfig& server)
 {
-	// Without the final '/', so a symlink is looked at itself and never followed:     // NEW
-	// "link/" would mean what's inside the folder it points to, maybe outside the root. // NEW
-	std::string target = file;                                                         // NEW
-	while (target.size() > 1 && target.back() == '/')                                  // NEW
-		target.pop_back();                                                             // NEW
+	// Without the final '/', so a symlink is looked at itself and never followed:
+	// "link/" would mean what's inside the folder it points to, maybe outside the root.
+	std::string target = file;
+	while (target.size() > 1 && target.back() == '/')
+		target.pop_back();
 	std::error_code error;
 	std::filesystem::file_status info = std::filesystem::symlink_status(target, error);
 	if (info.type() == std::filesystem::file_type::not_found)
 		return errorResponse(404, server);
 	if (error)
 		return errorResponse(403, server);	// we can't even look at it
-	bool isFolder = info.type() == std::filesystem::file_type::directory;               // NEW
+	bool isFolder = info.type() == std::filesystem::file_type::directory;
 	if (isFolder && path.back() != '/')
 		return errorResponse(409, server);	// a folder asked for as a file
-	if (!isFolder && path.back() == '/')                                               // NEW
-		return errorResponse(409, server);	// a file or a link asked for as a folder  // NEW
+	if (!isFolder && path.back() == '/')
+		return errorResponse(409, server);	// a file or a link asked for as a folder
 	if (isFolder)
 	{
 		std::filesystem::remove_all(target, error);
