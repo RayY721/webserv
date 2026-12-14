@@ -18,6 +18,7 @@ std::string reasonPhrase(int status)
 		{404, "Not Found"},
 		{405, "Method Not Allowed"},
 		{408, "Request Timeout"},
+		{409, "Conflict"},
 		{411, "Length Required"},
 		{413, "Content Too Large"},
 		{414, "URI Too Long"},
@@ -41,7 +42,10 @@ std::string serializeHead(const Response &response, std::size_t contentLength)
 	std::string headersFromB = "";
 	for (const auto &entry : response.headers)
 		headersFromB.append(entry.first + ": " + entry.second + "\r\n");
-	std::string contentLengthStr = "Content-Length: " + std::to_string(contentLength) + "\r\n";
+	// A 204 has no body, and RFC 9110 says it must not have Content-Length (NGINX doesn't send it either).
+	std::string contentLengthStr = "";
+	if (response.status != 204)
+		contentLengthStr = "Content-Length: " + std::to_string(contentLength) + "\r\n";
 	return statusLine + headersFromB + contentLengthStr + "Connection: close\r\n" + "\r\n";
 }
 
