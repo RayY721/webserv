@@ -222,6 +222,45 @@ that uses them.
 - `CgiProcess::start_time` uses `std::chrono::steady_clock`, the same clock
   as `Client::lastActivity`, so one timeout sweep can check both.
 
+### C9 — CGI output (agreed in #88)
+
+`parseCgiOutput` (`include/CgiOutput.hpp`) turns the stdout of a finished CGI
+script into a `Response`. It does no I/O and never looks at the exit status.
+
+- **Who does what:** A collects stdout until EOF, enforcing only
+  `CGI_MAX_OUTPUT` (128 MiB, head and body) while reading, then reaps the
+  child and calls the parser. When it returns false, A sends
+  `errorResponse(502, server)`. The parser checks the head limit
+  (`CGI_MAX_HEAD`, 8 KiB with its blank line) and the total limit again.
+  Timeouts (504), crashes and the sweep that kills and reaps are C10 (#89).
+- **Head:** lines end with LF or CRLF, and a blank line must end the head
+  (EOF before it is an error). Names are tokens, matched case-insensitively;
+  forwarded headers keep the script's casing. Folded lines, lines without
+  `:`, control characters (a tab is allowed in values) and duplicate names
+  (so two `Set-Cookie` in v1) are errors.
+- **Body:** kept byte for byte and moved into `Response.body`; `filePath`
+  stays empty.
+- **Status:** three digits in 200–599, optionally followed by space or tab
+  and a reason phrase, which is dropped (A writes its own with
+  `reasonPhrase()`). No `Status` means 200. 205 and 304 are not supported.
+- **Content-Type** is required, even with an empty body, except for 204 and
+  for redirects without a body.
+- **Content-Length**, if sent, must be digits without overflow and match the
+  body size exactly; it is never forwarded (A writes it). 204 must have an
+  empty body and no `Content-Length`. Sending 204 without `Content-Length` is
+  B12's change to the response writer (pending).
+- **Location:**
+  - No Status and an absolute `http(s)://` URL with no body gives 302.
+  - 301, 302, 303, 307 and 308 need a Location that is an absolute URL or
+    starts with `/`.
+  - 201 with Location follows the ordinary document rules.
+  - Not supported in v1 (error): a local redirect (`Location: /path` with no
+    Status), Location with any other status, Location with no Status and a
+    body, and a redirect status without Location.
+- **Dropped:** `Connection`, `Keep-Alive`, `Proxy-Connection`, `TE`,
+  `Trailer` and `Upgrade` (A decides the connection). `Transfer-Encoding` is
+  an error.
+
 ## Still open
 
 - **URL decoding of upload filenames:** no proposal yet. Decide whether a
