@@ -7,6 +7,7 @@
 
 // What A (A5) calls when parseRequestHead says Done: the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
+// A body the headers refuse gets its status first (see bodyHeadersStatus), like NGINX.
 // A method the location doesn't accept gets 405, with the accepted ones in Allow.
 // A location with "return" sends its code (301, 302, 303, 307 or 308) with its target
 // as Location, before anything on disk is looked at.
@@ -27,5 +28,15 @@ Response handleRequest(const Request& req, const ServerConfig& server);
 // The page is the server's error_page for that status if it can be read,
 // or else a built-in one. The status stays the same either way.
 Response errorResponse(int status, const ServerConfig& server);
+
+// B13: what the headers say about the body, before reading it, like NGINX. 0 if it's fine, else:
+// - 400 (Bad Request): Transfer-Encoding in an HTTP/1.0 request, or together with Content-Length;
+// - 501 (Not Implemented): a Transfer-Encoding other than chunked;
+// - 413 (Content Too Large): a Content-Length over client_max_body_size.
+// No length at all means no body (RFC 9112), so there's no 411. A chunked body over
+// the limit can only be seen while reading it (B15).
+// Part A can call it before reading the body (B15). handleRequest calls it too,
+// so calling it twice changes nothing.
+int bodyHeadersStatus(const Request& req, const ServerConfig& server);
 
 #endif
