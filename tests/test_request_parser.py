@@ -32,14 +32,16 @@ def test_good_request_is_split_into_its_parts():
         "version HTTP/1.1",
         "header host: localhost",
         "header user-agent: curl",
+        "body none",
         "left 0",
     ]
 
 
-def test_body_stays_in_the_buffer():
+def test_body_is_read_after_the_head():
     lines = parse(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nname=Luis")
     assert lines[0] == "done"
-    assert lines[-1] == "left 9"
+    assert "body_bytes name=Luis" in lines
+    assert lines[-1] == "left 0"
 
 
 def test_head_without_empty_line_needs_more():

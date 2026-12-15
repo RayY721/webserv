@@ -35,11 +35,11 @@ static void closeIdleClients(std::map<int, Client> &clients)
 				++it;
 				continue;
 			}
-			if ((client.state == ClientState::ReadingRequest && client.readBuffer.empty()) || client.state == ClientState::WritingResponse)
+			if ((client.state == ClientState::ReadingHead && client.readBuffer.empty()) || client.state == ClientState::WritingResponse)
 			{
 				it = clients.erase(it);
 			}
-			else if (client.state == ClientState::ReadingRequest && !client.readBuffer.empty())
+			else if ((client.state == ClientState::ReadingHead && !client.readBuffer.empty()) || client.state == ClientState::ReadingBody)
 			{
 				client.writeBuffer = serializeResponse(errorResponse(408, *client.server));
 				client.state = ClientState::WritingResponse;
@@ -61,14 +61,50 @@ static void closeIdleClients(std::map<int, Client> &clients)
 	}
 }
 
+static void buildResponse(Client& client)
+{
+	Response response = handleRequest(client.request, *client.server);
+	if (!response.filePath.empty())
+	{
+		std::error_code ec;
+		client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
+		if (client.fileFd >= MAX_FDS)
+		{
+			close(client.fileFd);
+			client.fileFd = -1;
+		}
+		if (client.fileFd != -1)
+		{
+			auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
+			if (!ec)
+			{
+				client.fileBytesLeft = fileSize;
+				client.writeBuffer = serializeHead(response, fileSize);
+			}
+			else
+			{
+				close(client.fileFd);
+				client.fileFd = -1;
+				client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+			}
+		}
+		else
+			client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+	}
+	else
+		client.writeBuffer = serializeResponse(response);
+}
+
 void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 {
+	// A client that closes mid-send must not kill the server: send() then just returns -1.
 	signal(SIGPIPE, SIG_IGN);
 
 	std::map<int, Client> clients;
 
 	while(true)
 	{
+		// Rebuilt every round: the clients and what each waits for (its state) change between rounds.
 		std::vector<pollfd> fds;
 		try
 		{
@@ -83,6 +119,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			continue;
 		}
 
+		// The only place the loop waits. The timeout lets the idle sweep run when no fd is ready.
 		int ready = poll(fds.data(), fds.size(), kPollTickMs);
 		if (ready == -1)
 		{
@@ -94,6 +131,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			if (fds[i].revents == 0)
 				continue;
 
+			// Listening socket: POLLIN means a new connection is waiting to be accepted.
 			auto lit = listeners.find(fds[i].fd);
 			if (lit != listeners.end())
 			{
@@ -102,6 +140,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					int clientFd = accept(lit->first, nullptr, nullptr);
 					if (clientFd == -1)
 						continue;
+					// Over MAX_FDS the client would not fit in the fds limit, so drop it right away.
 					if (clientFd >= MAX_FDS || fcntl(clientFd, F_SETFL, O_NONBLOCK) == -1)
 					{
 						close(clientFd);
@@ -126,6 +165,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 			Client &client = cit->second;
 			try
 			{
+				// Client socket readable: one recv() per round, then parse as far as the bytes allow.
 				if (fds[i].revents & POLLIN)
 				{
 					int errorStatus = 0;
@@ -137,48 +177,45 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						continue;
 					}
 					client.readBuffer.append(tmp, n);
-					ParseStatus status = parseRequestHead(client.readBuffer, client.request, errorStatus);
-					if (status == ParseStatus::Done)
+					ParseStatus status = ParseStatus::NeedMore;
+					if (client.state == ClientState::ReadingHead)
 					{
-						Response response = handleRequest(client.request, *client.server);
-						if (!response.filePath.empty())
+						status = parseRequestHead(client.readBuffer, client.request, errorStatus);
+						if (status == ParseStatus::Done)
 						{
-							std::error_code ec;
-							client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
-							if (client.fileFd >= MAX_FDS)
+							int error = bodyHeadersStatus(client.request, *client.server);
+							if (error != 0)
 							{
-								close(client.fileFd);
-								client.fileFd = -1;
-							}
-							if (client.fileFd != -1)
-							{
-								auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(response.filePath, ec));
-								if (!ec)
-								{
-									client.fileBytesLeft = fileSize;
-									client.writeBuffer = serializeHead(response, fileSize);
-								}
-								else
-								{
-									close(client.fileFd);
-									client.fileFd = -1;
-									client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
-								}
+								errorStatus = error;
+								status = ParseStatus::Error;
 							}
 							else
-								client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+							{
+								startBody(client.request, client.bodyReader, client.server->client_max_body_size);
+								client.state = ClientState::ReadingBody;
+							}
 						}
-						else
-							client.writeBuffer = serializeResponse(response);
-						client.state = ClientState::WritingResponse;
 					}
-					else if (status == ParseStatus::Error)
+					// Not "else if": a head that just finished may have its body already in readBuffer, and poll would not wake us for it.
+					if (client.state == ClientState::ReadingBody)
+					{
+						status = parseRequestBody(client.readBuffer, client.request, client.bodyReader, errorStatus);
+						if (status == ParseStatus::Done)
+						{
+							buildResponse(client);
+							client.state = ClientState::WritingResponse;
+						}
+					}
+					// One place for the errors of the head, the body headers and the body.
+					if (status == ParseStatus::Error)
 					{
 						client.writeBuffer = serializeResponse(errorResponse(errorStatus, *client.server));
 						client.state = ClientState::WritingResponse;
 					}
 					client.touch();
 				}
+
+				// Client socket writable: one send() per round. A file goes out in chunks, read only when writeBuffer is empty, so memory stays small.
 				if (fds[i].revents & POLLOUT)
 				{
 					ssize_t n = send(fds[i].fd, client.writeBuffer.data() + client.bytesSent, client.writeBuffer.size() - client.bytesSent, 0);
@@ -215,6 +252,8 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 						}
 					}
 				}
+
+				// Hang-up or error with nothing left to read or write: the client is gone.
 				if ((fds[i].revents & (POLLHUP | POLLERR)) && !(fds[i].revents & (POLLIN | POLLOUT)))
 				{
 					clients.erase(cit);
@@ -231,6 +270,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 				clients.erase(cit);
 			}
 		}
+		// After every round, also when poll timed out: 408 or close for clients idle too long.
 		closeIdleClients(clients);
 	}
 }
