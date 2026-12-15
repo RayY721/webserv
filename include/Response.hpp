@@ -27,6 +27,16 @@ struct Response
 	// takes Content-Length from its size and sends it in pieces; if A can't open it, A sends a 500.
 	// Not empty: body is ignored. Empty: send body.
 	std::string filePath;
+
+	// B16: a CGI script to run instead of sending this response, e.g. "cgi-bin/test.py".
+	// It's the path on disk (from resolvePath), not the URL. B sets it only after checking
+	// that the script exists and can be read (else 404 or 403).
+	// Not empty: A runs cgiInterpreter with it and sends what the script writes;
+	// status, headers, body and filePath are ignored.
+	std::string cgiScript;
+
+	// B16: the program that runs cgiScript, from the location's cgi, e.g. "/usr/bin/python3".
+	std::string cgiInterpreter;
 };
 
 #endif

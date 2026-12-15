@@ -256,6 +256,16 @@ int bodyHeadersStatus(const Request& req, const ServerConfig& server)
 	return 0;
 }
 
+// B16: the Response that tells part A to run file with interpreter (see Response.hpp).
+// Until A runs CGI (A9), the client gets this 501; A ignores it once cgiScript is set.
+static Response cgiResponse(const std::string& file, const std::string& interpreter, const ServerConfig& server)
+{
+	Response response = errorResponse(501, server);
+	response.cgiScript = file;
+	response.cgiInterpreter = interpreter;
+	return response;
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	// B13: a body we can't accept is refused before anything else, like NGINX.
@@ -298,7 +308,14 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);
 	if (kind == FileCheck::Ok)
+	{
+		// B16: a script whose extension has a CGI program in this location is run, not sent.
+		// Only GET and POST get here: 405 and DELETE are answered above.
+		std::string extension = "." + extensionOf(file);
+		if (loc->cgi.count(extension) > 0)
+			return cgiResponse(file, loc->cgi.at(extension), server);
 		return fileResponse(file);
+	}
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
 	if (req.path.back() != '/')
