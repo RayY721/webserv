@@ -16,7 +16,7 @@
 // file or a symlink asked for with '/'). A symlink itself is removed, never followed.
 // 404 if there is nothing, 403 if it can't be reached or its folder isn't writable,
 // 500 for any other failure (a folder only partly deleted, for example).
-// A GET or POST for a file whose extension has a cgi program in its location gets
+// A GET or POST for a file (or a folder's index file) whose extension has a cgi program in its location gets
 // cgiScript and cgiInterpreter set instead (see Response.hpp), so part A runs the
 // script. Until part A does (A9), the client gets 501.
 // Otherwise, sends the file the path points to, with its Content-Type (404 or 403 if it

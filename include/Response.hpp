@@ -36,6 +36,8 @@ struct Response
 	std::string cgiScript;
 
 	// B16: the program that runs cgiScript, from the location's cgi, e.g. "/usr/bin/python3".
+	// If buildCgiEnv throws or startCgi fails, A answers 500. The script's output goes
+	// through parseCgiOutput (C9), and A answers 502 if that fails.
 	std::string cgiInterpreter;
 };
 

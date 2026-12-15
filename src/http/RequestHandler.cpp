@@ -168,6 +168,9 @@ static Response fileResponse(const std::string& file)
 // B10: a location with "return" sends its redirect right after B6a, before anything on disk.
 // B11: a method the location doesn't accept gets 405 with Allow, right after B6a and before B10.
 // B12: a DELETE goes to deleteResponse right after resolvePath, instead of sending the file.
+// B13: a body the headers refuse (413, 400 or 501) is answered first, before B6a.
+// B16: a file (or a folder's index file) whose extension has a cgi program in its location
+// goes to cgiResponse instead of being sent (fileOrCgi).
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -266,6 +269,17 @@ static Response cgiResponse(const std::string& file, const std::string& interpre
 	return response;
 }
 
+// B16: a file checkFile said Ok for: run as CGI if its extension has a cgi program in
+// this location, else sent as a file. Used for the file asked for and for a folder's index.
+// Only GET and POST get here: 405 and DELETE are answered before.
+static Response fileOrCgi(const std::string& file, const LocationConfig& loc, const ServerConfig& server)
+{
+	std::string extension = "." + extensionOf(file);
+	if (loc.cgi.count(extension) > 0)
+		return cgiResponse(file, loc.cgi.at(extension), server);
+	return fileResponse(file);
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	// B13: a body we can't accept is refused before anything else, like NGINX.
@@ -308,14 +322,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);
 	if (kind == FileCheck::Ok)
-	{
-		// B16: a script whose extension has a CGI program in this location is run, not sent.
-		// Only GET and POST get here: 405 and DELETE are answered above.
-		std::string extension = "." + extensionOf(file);
-		if (loc->cgi.count(extension) > 0)
-			return cgiResponse(file, loc->cgi.at(extension), server);
-		return fileResponse(file);
-	}
+		return fileOrCgi(file, *loc, server);
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
 	if (req.path.back() != '/')
@@ -331,7 +338,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	std::string index = indexFileOf(file, indexName);
 	FileCheck indexKind = checkFile(index);
 	if (indexKind == FileCheck::Ok)
-		return fileResponse(index);
+		return fileOrCgi(index, *loc, server);
 	// The index is a folder: 301 to it ("/docs/" -> "/docs/index.html/").
 	if (indexKind == FileCheck::Folder)
 		return redirectWithSlash(req.path + indexName, req.query, server);
