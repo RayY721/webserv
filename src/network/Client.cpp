@@ -15,7 +15,7 @@ Client::~Client()
 
 short Client::pollEvents() const
 {
-	if (state == ClientState::ReadingRequest)
+	if (state == ClientState::ReadingHead || state == ClientState::ReadingBody)
 		return POLLIN;
 	else if (state == ClientState::WritingResponse)
 		return POLLOUT;
@@ -32,13 +32,15 @@ bool Client::isIdleLongerThan(std::chrono::seconds limit) const
 {
 	return ((Clock::now() - lastActivity) > limit);
 }
+
 void Client::resetForNextRequest()
 {
-	state = ClientState::ReadingRequest;
+	state = ClientState::ReadingHead;
 	writeBuffer.clear();
 	bytesSent = 0;
 	request = Request();
 	response = Response();
+	bodyReader = BodyReader();
 	cgi.reset();
 	if (fileFd != -1)
 		close(fileFd);

@@ -2,15 +2,21 @@
 
 #include <cctype>
 #include <vector>
+#include <algorithm>
+#include <cstdint>
 
 // Every rule here was checked against NGINX 1.24 with tests/compare_nginx.py.
 
 // The longest first line we accept; longer gives 414 URI Too Long (8 KB, like NGINX).
 static const std::size_t MAX_REQUEST_LINE = 8192;
 // The longest header line we accept; longer gives 400 (8 KB, like NGINX).
+// Also caps chunk size and trailer lines: that one is not NGINX (it accepts any
+// length there), but we keep the line in memory until it ends.
 static const std::size_t MAX_HEADER_LINE = 8192;
 // The longest head (first line + headers) we accept; longer gives 400 (32 KB, like NGINX).
 static const std::size_t MAX_HEAD = 32768;
+// The largest chunk size that we accept; larger gives 400, like NGINX.
+static const std::size_t MAX_CHUNK_SIZE = 0x800000000000000 - 1;
 // The answer to a method webserv does not know (PUT, FOO...): 405 like NGINX (the RFC says 501).
 static const int UNKNOWN_METHOD_STATUS = 405;
 
@@ -512,4 +518,177 @@ ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus
 	req = parsed;
 	buffer.erase(0, start);
 	return ParseStatus::Done;
+}
+
+void startBody(const Request& req, BodyReader& reader, std::size_t maxBodySize)
+{
+	reader.maxSize = maxBodySize;
+
+	if (req.headers.count("transfer-encoding"))
+	{
+		reader.state = BodyState::ReadingSize;
+	}
+	else if (req.headers.count("content-length"))
+	{
+		unsigned long long length = std::stoull(req.headers.at("content-length"));
+		if (length > 0)
+		{
+			reader.state = BodyState::ReadingFixed;
+			reader.bytesLeft = length;
+		}
+	}
+}
+
+// "1A" -> 26. False (later 400) for an empty text, a character that is not
+// a hex digit, or a value over MAX_CHUNK_SIZE.
+static bool parseHexSize(const std::string& text, std::size_t& size)
+{
+	if (text.empty())
+		return false;
+	size = 0;
+	for (char c: text)
+	{
+		unsigned char u = static_cast<unsigned char>(c);
+		if (!std::isxdigit(u))
+			return false;
+		std::size_t digit = std::isdigit(u) ? u - '0' : std::tolower(u) - 'a' + 10;
+		if (size > (MAX_CHUNK_SIZE - digit) / 16)
+			return false;
+		size = size * 16 + digit;
+	}
+	return true;
+}
+
+// Finds the line at the start of buffer, ended by "\n" or "\r\n".
+// length: the line without its ending. used: the line with its ending (to erase).
+// NeedMore: no "\n" yet. Error: the line is longer than MAX_HEADER_LINE
+// (finished or not), so the caller answers 400. Done: length and used are set.
+static ParseStatus findBodyLine(const std::string& buffer, std::size_t& length, std::size_t& used)
+{
+	std::size_t end = buffer.find('\n');
+	if (end == std::string::npos)
+	{
+		if (buffer.size() > MAX_HEADER_LINE)
+			return ParseStatus::Error;
+		return ParseStatus::NeedMore;
+	}
+	used = end + 1;
+	length = end;
+	if (end > 0 && buffer[end - 1] == '\r')
+		--length;
+	if (length > MAX_HEADER_LINE)
+		return ParseStatus::Error;
+	return ParseStatus::Done;
+}
+
+ParseStatus parseRequestBody(std::string& buffer, Request& req, BodyReader& reader, int& errorStatus)
+{
+	while (true)
+	{
+		if (reader.state == BodyState::ReadingFixed)
+		{
+			std::size_t n = std::min(buffer.size(), reader.bytesLeft);
+			req.body.append(buffer, 0, n);
+			buffer.erase(0, n);
+			reader.bytesLeft -= n;
+			if (reader.bytesLeft == 0)
+			{
+				reader.state = BodyState::Done;
+				return ParseStatus::Done;
+			}
+			return ParseStatus::NeedMore;
+		}
+		else if (reader.state == BodyState::ReadingSize)
+		{
+			std::size_t length;
+			std::size_t used;
+			ParseStatus bodyLine = findBodyLine(buffer, length, used);
+			if (bodyLine == ParseStatus::Error)
+				errorStatus = 400;
+			if (bodyLine != ParseStatus::Done)
+				return bodyLine;
+			std::string line = buffer.substr(0, length);
+			std::string sizeText = line.substr(0, line.find(';'));
+			// Spaces and tabs may follow the size (RFC 9112, and NGINX accepts them).
+			// Only spaces: npos + 1 is 0, so empty string, and parseHexSize gives 400.
+			sizeText = sizeText.substr(0, sizeText.find_last_not_of(" \t") + 1);
+			std::size_t size;
+			if (!parseHexSize(sizeText, size))
+			{
+				errorStatus = 400;
+				return ParseStatus::Error;
+			}
+			if (size > reader.maxSize - req.body.size())
+			{
+				errorStatus = 413;
+				return ParseStatus::Error;
+			}
+			buffer.erase(0, used);
+			if (size == 0)
+				reader.state = BodyState::ReadingTrailers;
+			else
+			{
+				reader.state = BodyState::ReadingData;
+				reader.bytesLeft = size;
+			}
+		}
+		else if (reader.state == BodyState::ReadingData)
+		{
+			std::size_t n = std::min(buffer.size(), reader.bytesLeft);
+			req.body.append(buffer, 0, n);
+			buffer.erase(0, n);
+			reader.bytesLeft -= n;
+			if (reader.bytesLeft == 0)
+				reader.state = BodyState::ReadingCRLF;
+			else
+				return ParseStatus::NeedMore;
+		}
+		else if (reader.state == BodyState::ReadingCRLF)
+		{
+			if (buffer.empty())
+				return ParseStatus::NeedMore;
+			if (buffer[0] == '\n')
+			{
+				buffer.erase(0, 1);
+				reader.state = BodyState::ReadingSize;
+				continue;
+			}
+			if (buffer[0] != '\r')
+			{
+				errorStatus = 400;
+				return ParseStatus::Error;
+			}
+			if (buffer.size() == 1)
+				return ParseStatus::NeedMore;
+			if (buffer[1] == '\n')
+			{
+				buffer.erase(0, 2);
+				reader.state = BodyState::ReadingSize;
+			}
+			else
+			{
+				errorStatus = 400;
+				return ParseStatus::Error;
+			}
+		}
+		else if (reader.state == BodyState::ReadingTrailers)
+		{
+			std::size_t length;
+			std::size_t used;
+			ParseStatus bodyLine = findBodyLine(buffer, length, used);
+			if (bodyLine == ParseStatus::Error)
+				errorStatus = 400;
+			if (bodyLine != ParseStatus::Done)
+				return bodyLine;
+			if (length == 0)
+			{
+				buffer.erase(0, used);
+				reader.state = BodyState::Done;
+				return ParseStatus::Done;
+			}
+			buffer.erase(0, used);
+		}
+		else
+			return ParseStatus::Done;
+	}
 }

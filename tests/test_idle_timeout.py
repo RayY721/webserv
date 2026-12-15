@@ -12,21 +12,27 @@ PORT = 8080   # must be the same port as "listen" in CONFIG
 WAIT = 70
 
 
-# Using the poll() timeout, a client silent for 60 s is closed (with 408 if it sent half a request);
-# nc localhost 8080 with no input does not hang forever
+# Using the poll() timeout, a client silent for 60 s is closed (with 408 if it sent half a request,
+# or a whole head and half its body: B15); nc localhost 8080 with no input does not hang forever
 #
-# Both parts are in one test because each one takes 60 s. The two clients' timers run at the same time,
-# so checking the second client adds almost no wait.
+# All parts are in one test because each one takes 60 s. The clients' timers run at the same time,
+# so checking the other clients adds almost no wait.
 
 def test_idle_clients_are_closed():
     with webserv(CONFIG, port=PORT):
         silent = socket.create_connection((HOST, PORT), timeout=WAIT)
         half = socket.create_connection((HOST, PORT), timeout=WAIT)
-        with silent, half:
+        half_body = socket.create_connection((HOST, PORT), timeout=WAIT)
+        with silent, half, half_body:
             half.sendall(b"GET / HTTP/1.1\r\nHost: loc")
+            half_body.sendall(b"POST / HTTP/1.1\r\nHost: loc\r\nContent-Length: 100\r\n\r\nabc")
 
             assert silent.recv(4096) == b""
 
             response = read_response(half)
             assert response.status == 408
             assert half.recv(4096) == b""
+
+            response = read_response(half_body)
+            assert response.status == 408
+            assert half_body.recv(4096) == b""

@@ -5,7 +5,7 @@
 #include "Response.hpp"
 #include "ServerConfig.hpp"
 
-// What A (A5) calls when parseRequestHead says Done: the Response for that request.
+// What A (A5) calls when the request is complete (parseRequestBody says Done): the Response for that request.
 // server: the config of the server this client belongs to (its root, locations...).
 // A body the headers refuse gets its status first (see bodyHeadersStatus), like NGINX.
 // A method the location doesn't accept gets 405, with the accepted ones in Allow.
