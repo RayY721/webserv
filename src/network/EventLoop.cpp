@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <cstddef>
 #include <algorithm>
+#include "Listener.hpp"
 
 static const int kPollTickMs = 1000;
 static const std::chrono::seconds kIdleLimit(60);
@@ -95,7 +96,7 @@ static void buildResponse(Client& client)
 		client.writeBuffer = serializeResponse(response);
 }
 
-void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
+void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 {
 	// A client that closes mid-send must not kill the server: send() then just returns -1.
 	signal(SIGPIPE, SIG_IGN);
@@ -148,7 +149,7 @@ void runEventLoop(const std::map<int, const ServerConfig*> &listeners)
 					}
 					try
 					{
-						clients.try_emplace(clientFd, clientFd, lit->second);
+						clients.try_emplace(clientFd, clientFd, lit->second.server, lit->second.port);
 					}
 					catch (...)
 					{

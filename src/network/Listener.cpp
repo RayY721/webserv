@@ -106,7 +106,7 @@ static bool overlaps(const sockaddr_in &a, const sockaddr_in &b)
 		|| b.sin_addr.s_addr == INADDR_ANY;
 }
 
-std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig> &servers)
+std::map<int, ListenerInfo> openListeners(const std::vector<ServerConfig> &servers)
 {
 	std::vector<ResolvedListener> resolved;
 	for (const ServerConfig &server : servers)
@@ -128,13 +128,13 @@ std::map<int, const ServerConfig*> openListeners(const std::vector<ServerConfig>
 		}
 	}
 
-	std::map<int, const ServerConfig*> listeners;
+	std::map<int, ListenerInfo> listeners;
 	try
 	{
 		for (const ResolvedListener &resolve : resolved)
 		{
 			int fd = bindListener(resolve);
-			listeners[fd] = resolve.server;
+			listeners[fd] = {resolve.server, resolve.config->port};
 		}
 	}
 	catch(...) // catches anything so fds get closed with whatever that is thrown

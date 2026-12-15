@@ -2,7 +2,8 @@
 #include <unistd.h>
 #include <poll.h>
 
-Client::Client(int fd, const ServerConfig* server) : fd(fd), server(server), lastActivity(Clock::now())
+Client::Client(int fd, const ServerConfig* server, unsigned short port)
+	: fd(fd), server(server), port(port), lastActivity(Clock::now())
 {
 }
 

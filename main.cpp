@@ -39,7 +39,7 @@ int main(int argc, char **argv)
 
 	std::cout << "webserv: using " << configPath << std::endl;
 
-	std::map<int, const ServerConfig*> listeners;
+	std::map<int, ListenerInfo> listeners;
 	try
 	{
 		listeners = openListeners(servers);
