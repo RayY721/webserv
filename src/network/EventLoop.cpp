@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <algorithm>
 #include "Listener.hpp"
+#include "CgiEnv.hpp"
+#include "CgiRunner.hpp"
 
 static const int kPollTickMs = 1000;
 static const std::chrono::seconds kIdleLimit(60);
@@ -62,10 +64,44 @@ static void closeIdleClients(std::map<int, Client> &clients)
 	}
 }
 
-static void buildResponse(Client& client)
+// Returns the client's next state: WaitingCgi if a CGI was started,
+// else WritingResponse (with writeBuffer ready).
+[[nodiscard]] static ClientState buildResponse(Client& client)
 {
 	Response response = handleRequest(client.request, *client.server);
-	if (!response.filePath.empty())
+	// cgiScript wins over filePath and body (agreed with B16).
+	if (!response.cgiScript.empty())
+	{
+		std::vector<std::string> env;
+		try
+		{
+			env = buildCgiEnv(client.request, response.cgiScript, client.port);
+		}
+		catch (const std::invalid_argument &e)
+		{
+			std::cerr << "buildCgiEnv failed: " << e.what() << std::endl;
+			client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+			return ClientState::WritingResponse;
+		}
+		std::vector<char *> envp = envPointers(env);
+		client.cgi = std::make_unique<CgiProcess>();
+		if (startCgi(*client.cgi, response.cgiInterpreter, response.cgiScript, envp.data()))
+		{
+			if (client.request.body.empty())
+			{
+				close(client.cgi->input_fd);
+				client.cgi->input_fd = -1;
+			}
+			return ClientState::WaitingCgi;
+		}
+		else
+		{
+			client.cgi.reset();
+			std::cerr << "startCgi failed (pipe, fork or fd limit)" << std::endl;
+			client.writeBuffer = serializeResponse(errorResponse(500, *client.server));
+		}
+	}
+	else if (!response.filePath.empty())
 	{
 		std::error_code ec;
 		client.fileFd = open(response.filePath.c_str(), O_RDONLY | O_NONBLOCK);
@@ -94,6 +130,7 @@ static void buildResponse(Client& client)
 	}
 	else
 		client.writeBuffer = serializeResponse(response);
+	return ClientState::WritingResponse;
 }
 
 void runEventLoop(const std::map<int, ListenerInfo> &listeners)
@@ -202,10 +239,7 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 					{
 						status = parseRequestBody(client.readBuffer, client.request, client.bodyReader, errorStatus);
 						if (status == ParseStatus::Done)
-						{
-							buildResponse(client);
-							client.state = ClientState::WritingResponse;
-						}
+							client.state = buildResponse(client);
 					}
 					// One place for the errors of the head, the body headers and the body.
 					if (status == ParseStatus::Error)
