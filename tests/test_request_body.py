@@ -87,6 +87,25 @@ def test_transfer_encoding_is_case_insensitive():
     assert both(raw) == body(4, "Wiki")
 
 
+def test_bare_lf_ends_a_line_like_nginx():
+    """Like the head: a "\\n" without "\\r" before it is accepted everywhere (RFC 9112, 2.2)."""
+    for raw in [
+        CHUNKED + b"4\nWiki\r\n0\r\n\r\n",                    # after the size
+        CHUNKED + b"4\r\nWiki\n0\r\n\r\n",                    # after the data
+        CHUNKED + b"4\r\nWiki\r\n0\r\nX-Trailer: 1\n\r\n",    # after a trailer
+        CHUNKED + b"4\r\nWiki\r\n0\r\n\n",                    # the empty line at the end
+        CHUNKED + b"4\nWiki\n0\nX-Trailer: 1\n\n",            # everywhere
+    ]:
+        assert both(raw) == body(4, "Wiki"), raw
+
+
+def test_spaces_after_the_size_are_ignored_like_nginx():
+    """RFC 9112 allows spaces and tabs between the size and ";"; NGINX also without ";"."""
+    for size in [b"4 ", b"4\t", b"4 \t ", b"4 ;x=1", b"4\t;x=1"]:
+        raw = CHUNKED + size + b"\r\nWiki\r\n0\r\n\r\n"
+        assert both(raw) == body(4, "Wiki"), size
+
+
 # --- Content-Length bodies, and requests without a body ---
 
 def test_content_length_body():
@@ -112,6 +131,7 @@ def test_incomplete_body_needs_more():
     for raw in [
         CHUNKED + b"4\r\nWi",                  # inside a chunk's data
         CHUNKED + b"4\r\nWiki\r",              # half of the CRLF after the data
+        CHUNKED + b"4\r\nWiki",                # nothing yet after the data
         CHUNKED + b"4",                        # size line without its end
         CHUNKED + b"4\r\nWiki\r\n0\r\n",       # no empty line after the 0 chunk
         CHUNKED + b"0\r\nX-Trailer: 1\r\n",    # trailer without the empty line
@@ -127,7 +147,11 @@ def test_bad_chunk_framing_gives_400():
         CHUNKED + b"zz\r\nWiki\r\n0\r\n\r\n",                     # size is not hex
         CHUNKED + b"\r\nWiki\r\n0\r\n\r\n",                       # empty size line
         CHUNKED + b"-4\r\nWiki\r\n0\r\n\r\n",                     # sign before the size
+        CHUNKED + b" 4\r\nWiki\r\n0\r\n\r\n",                     # space before the size
+        CHUNKED + b"   \r\nWiki\r\n0\r\n\r\n",                    # only spaces, no size
         CHUNKED + b"4\r\nWikiXX0\r\n\r\n",                        # no CRLF after the data
+        CHUNKED + b"4\r\nWiki\rX0\r\n\r\n",                       # "\r" not followed by "\n"
+        CHUNKED + b"4\r\nWiki\r\r\n0\r\n\r\n",                    # two "\r" before the "\n"
         CHUNKED + b"FFFFFFFFFFFFFFFFFFFF\r\nWiki\r\n0\r\n\r\n",   # size overflows size_t
     ]:
         assert both(raw)[0] == "body error 400", raw
@@ -162,7 +186,15 @@ def test_413_comes_before_the_chunk_data():
     assert both(CHUNKED + b"4\r\n", limit=3)[0] == "body error 413"
 
 
-def test_huge_chunk_size_gives_413_not_a_wrap_around():
-    """size_t's largest value: body.size() + size would overflow, the check must not."""
-    raw = CHUNKED + b"4\r\nWiki\r\nFFFFFFFFFFFFFFFF\r\n"
+def test_chunk_size_from_2_pow_59_gives_400_like_nginx():
+    """NGINX refuses a chunk size of 2^59 or more as invalid. size_t's largest value
+    must not wrap around into a small size either."""
+    for size in [b"800000000000000", b"FFFFFFFFFFFFFFFF", b"10000000000000000"]:
+        raw = CHUNKED + b"4\r\nWiki\r\n" + size + b"\r\n"
+        assert both(raw, limit=10)[0] == "body error 400", size
+
+
+def test_largest_chunk_size_is_still_a_size():
+    """Just below 2^59 is a valid size, so it is only too large for the limit."""
+    raw = CHUNKED + b"4\r\nWiki\r\n7FFFFFFFFFFFFFF\r\n"
     assert both(raw, limit=10)[0] == "body error 413"

@@ -41,9 +41,9 @@ ParseStatus parseRequestHead(std::string& buffer, Request& req, int& errorStatus
 enum class BodyState
 {
 	ReadingFixed,		// Content-Length body: bytesLeft bytes still to come.
-	ReadingSize,		// A chunk's hex size line, ended by "\r\n". Size 0 ends the chunks.
+	ReadingSize,		// A chunk's hex size line, ended by "\r\n" or "\n". Size 0 ends the chunks.
 	ReadingData,		// A chunk's data: bytesLeft bytes still to come.
-	ReadingCRLF,		// The "\r\n" after a chunk's data. Anything else is 400.
+	ReadingCRLF,		// The "\r\n" or "\n" after a chunk's data. Anything else is 400.
 	ReadingTrailers,	// Lines after the 0 chunk, discarded; an empty line ends the body.
 	Done				// Nothing (more) to read: request.body is complete.
 };
@@ -70,9 +70,11 @@ struct BodyReader
 void startBody(const Request& req, BodyReader& reader, std::size_t maxBodySize);
 
 // Moves the body bytes from buffer into req.body, as far as they have arrived,
-// following reader.state. Call it after startBody, with reader.state not Done.
+// following reader.state. Call it after startBody; with no body (reader.state
+// Done) it returns Done at once.
 // Chunked bodies are decoded: req.body gets only the chunks' data, never the
-// size lines, the "\r\n" after each chunk or the trailers.
+// size lines, the line end after each chunk or the trailers. Like the head, a
+// line may end in "\r\n" or a bare "\n", and spaces or tabs may follow the size.
 // Every byte it uses is removed from buffer; bytes after the end of the body
 // (the next request on a keep-alive connection) stay in buffer.
 // Done: req.body is complete and reader.state is Done.
@@ -80,8 +82,9 @@ void startBody(const Request& req, BodyReader& reader, std::size_t maxBodySize);
 //   cannot use yet, such as half a size line, stays in buffer. Call it again
 //   when more bytes arrive.
 // Error: errorStatus is
-//   400 for a size line that is not hex or overflows, no "\r\n" after a chunk's
-//     data, or a size or trailer line longer than 8 KB;
+//   400 for a size line that is not hex or is 2^59 or more (like NGINX), no line
+//     end after a chunk's data, or a size or trailer line longer than 8 KB
+//     (NGINX has no such limit; we keep the line in memory, so we need one);
 //   413 when the next chunk would take req.body over reader.maxSize
 //     (client_max_body_size), checked before its data arrives.
 // Both Content-Length and Transfer-Encoding (400) and a Transfer-Encoding other
