@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <iostream>
+#include <map>
 #include <poll.h>
 #include <stdexcept>
 #include <string>
@@ -15,11 +16,12 @@
 #include <vector>
 
 #include "CgiEnv.hpp"
+#include "CgiOutput.hpp"
 #include "CgiRunner.hpp"
 #include "ConfigParser.hpp"
 #include "FdLimits.hpp"
 
-// Test for C7 and C8, without the server: runs cgi-bin/test.py through
+// Test for C7, C8 and C9, without the server: runs cgi-bin/test.py through
 // startCgi() with the interpreter from conf/default.conf, and drives both pipes
 // with poll() like the event loop will. Also checks buildCgiEnv and envPointers.
 // Build: make cgi_test   Run from the repo root: ./cgi_test   (exit 0 = all passed)
@@ -403,6 +405,25 @@ int main()
 			"relative: read from the script folder\n";
 		checkRun("environment and working directory",
 			runCgi(interpreter, request.body, buildCgiEnv(request, SCRIPT, 8080)), expected);
+	}
+
+	// C9: output that arrives in pieces (the blank line split between two
+	// writes, a body bigger than a pipe buffer) parses into one Response.
+	{
+		std::string body(200 * 1024, '\0');
+		for (std::size_t i = 0; i < body.size(); ++i)
+			body[i] = static_cast<char>(i * 13 + i / 97);
+		CgiRun run = runCgi(interpreter, body, {"QUERY_STRING=pieces"});
+		check("output in pieces: finished", run.error.empty(), run.error);
+		Response response;
+		std::string error;
+		bool parsed = parseCgiOutput(run.output, response, error);
+		check("output in pieces: parsed", parsed, error);
+		check("output in pieces: status 201", response.status == 201);
+		check("output in pieces: headers", response.headers == std::map<std::string, std::string>{
+			{"Content-Type", "application/octet-stream"}, {"X-Piece", "yes"}});
+		check("output in pieces: exact body", response.body == std::string("\0start\r\n", 8) + body,
+			std::to_string(response.body.size()) + " bytes");
 	}
 
 	CgiRun missingDir = runCgi(interpreter, "", {}, "cgi-bin/missing/test.py");

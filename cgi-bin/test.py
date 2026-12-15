@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# Test CGI script (#73, #74) and future demo asset. tests/cgi_test.cpp checks this
+# Test CGI script (#73, #74, #88) and future demo asset. tests/cgi_test.cpp checks this
 # exact output: change both together. Prints the request method, the fds it
 # inherited, then echoes the request body unchanged.
 
 import errno
 import os
 import sys
+import time
 
 
 def open_fds():
@@ -41,7 +42,23 @@ def env_report(body):
     return ("\n".join(lines) + "\nbody: ").encode() + body + b"\nrelative: " + relative
 
 
+def write_in_pieces(body):
+    # Query "pieces" (#88): the head in several writes, with the blank line
+    # split between two of them, then a NUL byte and the body echoed back.
+    out = sys.stdout.buffer
+    pieces = [b"Status: 201 Cre", b"ated\r\nContent-Type: appli",
+              b"cation/octet-stream\r\nX-Piece: yes\r", b"\n\r", b"\n",
+              b"\x00start\r\n", body]
+    for piece in pieces:
+        out.write(piece)
+        out.flush()
+        time.sleep(0.05)
+
+
 body = sys.stdin.buffer.read()
+if os.environ.get("QUERY_STRING") == "pieces":
+    write_in_pieces(body)
+    sys.exit(0)
 if os.environ.get("QUERY_STRING") == "env":
     out = sys.stdout.buffer
     out.write(b"Content-Type: text/plain\r\n\r\n")
