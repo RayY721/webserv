@@ -209,6 +209,11 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 					fds.push_back({entry.second.cgi->output_fd, POLLIN, 0});
 					owner.push_back(entry.first);
 				}
+				if (entry.second.state == ClientState::WaitingCgi && entry.second.cgi->input_fd != -1)
+				{
+					fds.push_back({entry.second.cgi->input_fd, POLLOUT, 0});
+					owner.push_back(entry.first);
+				}
 			}
 		}
 		catch (const std::exception &e)
@@ -265,18 +270,40 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 				Client &client = ownerIt->second;
 				try
 				{
-					if (client.state != ClientState::WaitingCgi || client.cgi->output_fd != fds[i].fd)
+					if (client.state != ClientState::WaitingCgi)
 						continue;
-					char tmp[4096];
-					ssize_t n = read(fds[i].fd, tmp, sizeof(tmp));
-					if (n <= 0)
+					if (fds[i].fd == client.cgi->output_fd)
 					{
-						close(client.cgi->output_fd);
-						client.cgi->output_fd = -1;
-						finishCgi(client);
-						continue;
+						char tmp[4096];
+						ssize_t n = read(fds[i].fd, tmp, sizeof(tmp));
+						if (n <= 0)
+						{
+							close(client.cgi->output_fd);
+							client.cgi->output_fd = -1;
+							finishCgi(client);
+							continue;
+						}
+						client.cgi->output_buffer.append(tmp, n);
 					}
-					client.cgi->output_buffer.append(tmp, n);
+					else if (fds[i].fd == client.cgi->input_fd)
+					{
+						const std::string &body = client.request.body;
+						ssize_t n = write(fds[i].fd, body.data() + client.cgi->body_bytes_written, body.size() - client.cgi->body_bytes_written);
+						// A failed write ends the input, not the request: the script may answer without reading its stdin.
+						if (n <= 0)
+						{
+							close(client.cgi->input_fd);
+							client.cgi->input_fd = -1;
+							continue;
+						}
+						client.cgi->body_bytes_written += n;
+						// Closing is the script's EOF on stdin: without it, a script that reads all of stdin waits forever.
+						if (client.cgi->body_bytes_written == body.size())
+						{
+							close(client.cgi->input_fd);
+							client.cgi->input_fd = -1;
+						}
+					}
 				}
 				catch (const std::exception &e)
 				{
