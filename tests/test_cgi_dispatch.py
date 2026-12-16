@@ -5,7 +5,9 @@
 - a missing script gets 404 and an unreadable one 403, like any file;
 - a file with another extension in the same location is sent as usual;
 - a folder whose name ends in the extension is not run;
-- DELETE removes the script without running it, and return comes before the CGI.
+- DELETE removes the script without running it, and return comes before the CGI;
+- a POST body reaches the script's stdin whole (A9): echo.py sends back exactly what it read,
+  also for a body bigger than the 64 KB pipe and for a chunked body (decoded first, B15).
 hello.py prints "hello" with no Status, so a script that ran gives 200 and the body "hello\n"."""
 
 import os
@@ -38,11 +40,15 @@ def request(method, path, body=""):
 
 
 def setup(root):
-    """Writes the config, a script, a text file and a folder named like a script."""
+    """Writes the config, two scripts, a text file and a folder named like a script."""
     config = root / "cgi.conf"
     config.write_text(CGI_CONFIG.replace("PORT", str(PORT)).replace("ROOT", str(root)))
     (root / "cgi").mkdir()
     (root / "cgi" / "hello.py").write_text("print('Content-Type: text/plain')\nprint()\nprint('hello')\n")
+    (root / "cgi" / "echo.py").write_text(
+        "import sys\n"
+        "body = sys.stdin.buffer.read()\n"
+        "sys.stdout.buffer.write(b'Content-Type: text/plain\\r\\n\\r\\n' + body)\n")
     (root / "cgi" / "readme.txt").write_text("hola")
     (root / "cgi" / "folder.py").mkdir()
     return config
@@ -125,3 +131,34 @@ def test_index_script_is_cgi():
             response = request("GET", "/cgi-idx/")
             assert response.status == 200
             assert response.body == b"hello\n"
+
+
+def test_post_body_reaches_script():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            response = request("POST", "/cgi-bin/echo.py", body="name=dan")
+            assert response.status == 200
+            assert response.body == b"name=dan"
+
+
+def test_post_body_bigger_than_pipe_reaches_script():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            # 200 KB: the pipe holds 64 KB, so the body is written over several rounds.
+            body = "a" * 200_000
+            response = request("POST", "/cgi-bin/echo.py", body=body)
+            assert response.status == 200
+            assert response.body == body.encode()
+
+
+def test_chunked_body_reaches_script_decoded():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            response = send("POST /cgi-bin/echo.py HTTP/1.1\r\nHost: localhost\r\n"
+                            "Transfer-Encoding: chunked\r\n\r\n"
+                            "4\r\nname\r\n4\r\n=dan\r\n0\r\n\r\n", port=PORT)
+            assert response.status == 200
+            assert response.body == b"name=dan"
