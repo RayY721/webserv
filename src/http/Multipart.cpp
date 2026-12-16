@@ -1,6 +1,7 @@
 #include "Multipart.hpp"
 
 #include <cctype>
+#include <utility>
 
 // "Content-Type" -> "content-type": header names and parameter names don't care about case.
 static std::string toLowercase(std::string text)
@@ -12,7 +13,7 @@ static std::string toLowercase(std::string text)
 
 // The separator from the Content-Type value, without quotes:
 // "multipart/form-data; boundary=XYZ" -> "XYZ" (boundary="XYZ" gives XYZ too).
-// Empty if it isn't multipart/form-data or has no boundary.
+// Empty if the value doesn't start with multipart/form-data or has no boundary=.
 static std::string boundaryOf(const std::string& contentType)
 {
 	const std::string type = "multipart/form-data";
@@ -37,7 +38,7 @@ static std::string boundaryOf(const std::string& contentType)
 // Empty if there is none: then the part is a text field, not a file.
 static std::string filenameOf(const std::string& headers)
 {
-	const std::string key = "filename=\"";
+	const std::string key = "; filename=\"";
 	std::size_t start = toLowercase(headers).find(key);
 	if (start == std::string::npos)
 		return "";
@@ -67,24 +68,26 @@ bool parseMultipart(const std::string& contentType, const std::string& body, std
 	{
 		if (body.compare(pos, 2, "\r\n") != 0)
 			return false;
-		std::size_t headersEnd = body.find("\r\n\r\n", pos);   // the part's blank line
-		if (headersEnd == std::string::npos)
+		std::size_t partEnd = body.find(nextDelimiter, pos);    // where this part ends
+		std::size_t headersEnd = body.find("\r\n\r\n", pos);    // the part's blank line
+		if (partEnd == std::string::npos || headersEnd == std::string::npos)
+			return false;
+		// The blank line must be inside this part: else it belongs to a later part.
+		if (headersEnd + 4 > partEnd)
 			return false;
 		std::size_t contentStart = headersEnd + 4;
-		std::size_t contentEnd = body.find(nextDelimiter, contentStart);
-		if (contentEnd == std::string::npos)
-			return false;
 
 		std::string filename = filenameOf(body.substr(pos, headersEnd - pos));
 		if (!filename.empty())
 		{
-			UploadedFile file;
-			file.filename = filename;
-			file.content = body.substr(contentStart, contentEnd - contentStart);
-			found.push_back(file);
+			found.push_back(UploadedFile());
+			found.back().filename = filename;
+			found.back().content = body.substr(contentStart, partEnd - contentStart);   // the only copy of the bytes
 		}
-		pos = contentEnd + nextDelimiter.size();
+		pos = partEnd + nextDelimiter.size();
 	}
-	files.insert(files.end(), found.begin(), found.end());
+	// Moved, not copied: a 5 MB file isn't copied again.
+	for (std::size_t i = 0; i < found.size(); i++)
+		files.push_back(std::move(found[i]));
 	return true;
 }

@@ -1,9 +1,9 @@
 """Runs the B14a unit test: the multipart_test program (tests/multipart_test.cpp)."""
 
 import subprocess
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from helpers import ROOT
+
 TEST = ROOT / "multipart_test"
 
 

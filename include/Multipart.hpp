@@ -20,8 +20,9 @@ struct UploadedFile
 // contentType is the value of the request's Content-Type header, which holds the
 // separator ("multipart/form-data; boundary=XYZ").
 // Text fields and parts with an empty filename (no file chosen) are skipped.
-// Returns false if the body isn't a well-formed multipart body: no boundary,
-// a part without its blank line, or no final "--XYZ--". Then files is left as it was.
+// Returns false if the body isn't a well-formed multipart/form-data body: not
+// multipart/form-data, no boundary, a part without its blank line, or no final
+// "--XYZ--". Then files is left as it was.
 bool parseMultipart(const std::string& contentType, const std::string& body, std::vector<UploadedFile>& files);
 
 #endif

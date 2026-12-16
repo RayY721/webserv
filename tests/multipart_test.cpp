@@ -116,6 +116,26 @@ int main()
 	rejects("a broken second part adds nothing, not even the first", TYPE,
 		"--XYZ\r\n" + filePart("a.txt", "A") + "\r\n--XYZ\r\nno blank line here");
 
+		// The bug found in review: the blank line of a later part must not be taken as this part's.
+	rejects("a part without its blank line, followed by another part", TYPE,
+		"--XYZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"one.txt\"\r\nX"
+		"\r\n--XYZ\r\n" + filePart("two.txt", "DATA") + "\r\n--XYZ--\r\n");
+	parses("a name that ends in filename= isn't the filename", TYPE,
+		"--XYZ\r\nContent-Disposition: form-data; name=\"xfilename=\"; filename=\"real.txt\"\r\n\r\nA\r\n--XYZ--\r\n",
+		{file("real.txt", "A")});
+	parses("content that ends in \\r\\n, and content that is just --", TYPE,
+		bodyOf({filePart("a.txt", "line\r\n"), filePart("b.txt", "--")}),
+		{file("a.txt", "line\r\n"), file("b.txt", "--")});
+
+	// What Chrome sends for a form with one file (its boundary and headers).
+	const std::string chromeType = "multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW";
+	const std::string chromeBody =
+		"------WebKitFormBoundary7MA4YWxkTrZu0gW\r\n"
+		"Content-Disposition: form-data; name=\"file\"; filename=\"foto.png\"\r\n"
+		"Content-Type: image/png\r\n"
+		"\r\n" + binary + "\r\n------WebKitFormBoundary7MA4YWxkTrZu0gW--\r\n";
+	parses("a Chrome-style body with a binary file", chromeType, chromeBody, {file("foto.png", binary)});
+	
 	if (failures > 0)
 		return 1;
 	return 0;
