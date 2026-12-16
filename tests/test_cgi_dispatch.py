@@ -1,12 +1,12 @@
 """Checks on sending CGI requests to the CGI (B16), following the cgi rule in docs/config.md:
 - a GET or POST for a file whose extension has a cgi program in its location is a CGI
-  request: until part A runs CGI (A9), it gets 501 Not Implemented;
+  request: part A runs the script (A9) and sends what it writes;
 - a folder's index file with that extension is a CGI request too (NGINX runs it);
 - a missing script gets 404 and an unreadable one 403, like any file;
 - a file with another extension in the same location is sent as usual;
 - a folder whose name ends in the extension is not run;
 - DELETE removes the script without running it, and return comes before the CGI.
-When A9 runs the script, the three 501 tests change to check the script's output."""
+hello.py prints "hello" with no Status, so a script that ran gives 200 and the body "hello\n"."""
 
 import os
 import tempfile
@@ -52,14 +52,19 @@ def test_get_script_is_cgi():
     with tempfile.TemporaryDirectory() as tmp:
         config = setup(Path(tmp))
         with webserv(str(config), port=PORT):
-            assert request("GET", "/cgi-bin/hello.py").status == 501
+            response = request("GET", "/cgi-bin/hello.py")
+            assert response.status == 200
+            assert response.body == b"hello\n"
 
 
 def test_post_script_is_cgi():
     with tempfile.TemporaryDirectory() as tmp:
         config = setup(Path(tmp))
         with webserv(str(config), port=PORT):
-            assert request("POST", "/cgi-bin/hello.py", body="name=lucho").status == 501
+            # hello.py does not read its stdin; the body reaching the script is checked separately.
+            response = request("POST", "/cgi-bin/hello.py", body="name=lucho")
+            assert response.status == 200
+            assert response.body == b"hello\n"
 
 
 def test_missing_script_gets_404():
@@ -93,7 +98,7 @@ def test_folder_named_like_script_is_not_run():
     with tempfile.TemporaryDirectory() as tmp:
         config = setup(Path(tmp))
         with webserv(str(config), port=PORT):
-            # A folder with no index and autoindex off: 403, not the CGI's 501.
+            # A folder with no index and autoindex off: 403, not run as a CGI.
             assert request("GET", "/cgi-bin/folder.py/").status == 403
 
 
@@ -116,5 +121,7 @@ def test_index_script_is_cgi():
     with tempfile.TemporaryDirectory() as tmp:
         config = setup(Path(tmp))
         with webserv(str(config), port=PORT):
-            # The folder's index is hello.py: it is run (501 until A9), never sent as text.
-            assert request("GET", "/cgi-idx/").status == 501
+            # The folder's index is hello.py: it is run, never sent as text.
+            response = request("GET", "/cgi-idx/")
+            assert response.status == 200
+            assert response.body == b"hello\n"
