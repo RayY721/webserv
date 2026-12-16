@@ -18,7 +18,7 @@
 enum class ClientState
 {
 	ReadingHead,		// Wait for POLLIN until the head is complete.		Next: ReadingBody or WritingResponse (error)
-	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: Processing or WritingResponse (error)
+	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: WaitingCgi (CGI) or WritingResponse
 	Processing,			// B builds the Response. No socket I/O.			Next: WritingResponse or WaitingCgi
 	WaitingCgi,			// Wait on the CGI pipes, not on this socket.		Next: WritingResponse
 	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, or ReadingHead (keep-alive)

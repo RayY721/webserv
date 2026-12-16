@@ -12,7 +12,11 @@
 // Ignores SIGPIPE, so a send to a disconnected client returns -1 instead of killing the server.
 // A client silent for 60 s is closed. If it had sent part of a request, it first gets a 408,
 // which also has 60 s to be sent. A client that stops reading its response is closed without one.
-// Clients waiting on CGI are not timed out here (A9 handles the CGI timeout).
+// A request for a CGI (Response::cgiScript) starts the script (500 if it can't) and the client
+// waits in WaitingCgi. The script's pipes join poll like any socket: the body is written to its
+// stdin, its stdout is read until EOF, then the child is reaped without blocking (retried every
+// round) and the output becomes the response through parseCgiOutput (C9), or a 502.
+// Clients waiting on CGI are not timed out yet: the CGI timeout (C10) is not hooked in.
 void runEventLoop(const std::map<int, ListenerInfo> &listeners);
 
 #endif
