@@ -21,6 +21,8 @@
 #include "Listener.hpp"
 #include "CgiEnv.hpp"
 #include "CgiRunner.hpp"
+#include <sys/wait.h>
+#include "CgiOutput.hpp"
 
 static const int kPollTickMs = 1000;
 static const std::chrono::seconds kIdleLimit(60);
@@ -28,7 +30,7 @@ static const std::size_t kFileChunkSize = 64 * 1024;
 
 static void closeIdleClients(std::map<int, Client> &clients)
 {
-	for (auto it = clients.begin(); it !=clients.end();)
+	for (auto it = clients.begin(); it != clients.end();)
 	{
 		try
 		{
@@ -133,6 +135,52 @@ static void closeIdleClients(std::map<int, Client> &clients)
 	return ClientState::WritingResponse;
 }
 
+// Call once the CGI's output pipe is closed (EOF seen). Reaps the child without
+// blocking: still running → nothing changes, try again next round. Otherwise builds
+// the response from the script's output (502 if C9 refuses it) → WritingResponse.
+static void finishCgi(Client& client)
+{
+	pid_t reaped;
+
+	reaped = waitpid(client.cgi->pid, nullptr, WNOHANG);
+	if (reaped == 0)
+		return ;
+	client.cgi->pid = -1;
+	std::string error;
+	if (parseCgiOutput(client.cgi->output_buffer, client.response, error))
+		client.writeBuffer = serializeResponse(client.response);
+	else
+	{
+		std::cerr << "cgi output: " << error << std::endl;
+		client.writeBuffer = serializeResponse(errorResponse(502, *client.server));
+	}
+	client.state = ClientState::WritingResponse;
+}
+
+static void finishCgiClients(std::map<int, Client> &clients)
+{
+	for (auto it = clients.begin(); it !=clients.end();)
+	{
+		try
+		{
+			Client &client = it->second;
+
+			if (client.state == ClientState::WaitingCgi && client.cgi->output_fd == -1 && client.cgi->pid != -1)
+				finishCgi(client);
+			++it;
+		}
+		catch (const std::exception &e)
+		{
+			std::cerr << "finish cgi clients: " << it->first << ": " << e.what() << std::endl;
+			it = clients.erase(it);
+		}
+		catch(...)
+		{
+			it = clients.erase(it);
+		}
+	}
+}
+
 void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 {
 	// A client that closes mid-send must not kill the server: send() then just returns -1.
@@ -144,12 +192,24 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 	{
 		// Rebuilt every round: the clients and what each waits for (its state) change between rounds.
 		std::vector<pollfd> fds;
+		std::vector<int> owner;
 		try
 		{
 			for (const auto &entry : listeners)
+			{
 				fds.push_back({entry.first, POLLIN, 0});
+				owner.push_back(-1);
+			}
 			for (const auto &entry : clients)
+			{
 				fds.push_back({entry.first, entry.second.pollEvents(), 0});
+				owner.push_back(-1);
+				if (entry.second.state == ClientState::WaitingCgi && entry.second.cgi->output_fd != -1)
+				{
+					fds.push_back({entry.second.cgi->output_fd, POLLIN, 0});
+					owner.push_back(entry.first);
+				}
+			}
 		}
 		catch (const std::exception &e)
 		{
@@ -196,7 +256,39 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 				}
 				continue;
 			}
-
+			// Pipe branch
+			if (owner[i] != -1)
+			{
+				auto ownerIt = clients.find(owner[i]);
+				if (ownerIt == clients.end())
+					continue;
+				Client &client = ownerIt->second;
+				try
+				{
+					if (client.state != ClientState::WaitingCgi || client.cgi->output_fd != fds[i].fd)
+						continue;
+					char tmp[4096];
+					ssize_t n = read(fds[i].fd, tmp, sizeof(tmp));
+					if (n <= 0)
+					{
+						close(client.cgi->output_fd);
+						client.cgi->output_fd = -1;
+						finishCgi(client);
+						continue;
+					}
+					client.cgi->output_buffer.append(tmp, n);
+				}
+				catch (const std::exception &e)
+				{
+					std::cerr << "cgi pipe " << fds[i].fd << ": " << e.what() << std::endl;
+					clients.erase(ownerIt);
+				}
+				catch(...)
+				{
+					clients.erase(ownerIt);
+				}
+				continue;
+			}
 			auto cit = clients.find(fds[i].fd);
 			if (cit == clients.end())
 				continue;
@@ -307,5 +399,6 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 		}
 		// After every round, also when poll timed out: 408 or close for clients idle too long.
 		closeIdleClients(clients);
+		finishCgiClients(clients);
 	}
 }
