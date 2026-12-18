@@ -322,6 +322,29 @@ static bool writeFile(const std::string& path, const std::string& content)
 	return true;
 }
 
+// B14b: text with every letter in lowercase: ".PY" -> ".py".
+static std::string lowercase(const std::string& text)
+{
+	std::string result = text;
+	for (std::size_t i = 0; i < result.size(); i++)
+		result[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(result[i])));
+	return result;
+}
+
+// B14b: true if this location runs files with name's extension, ignoring case. On macOS
+// "evil.PY" and "evil.py" are the same file, so a GET for evil.py would run an upload
+// called evil.PY. Only for refusing uploads: fileOrCgi still compares exactly (B16).
+static bool hasCgiExtension(const std::string& name, const LocationConfig& loc)
+{
+	std::string extension = lowercase("." + extensionOf(name));
+	for (const auto& entry : loc.cgi)	// a map has no index; entry.first is ".py"
+	{
+		if (lowercase(entry.first) == extension)
+			return true;
+	}
+	return false;
+}
+
 // B14b: checks that one uploaded file can be saved as store/name, and puts that path in path.
 // 0 if it can, else the status to answer:
 // 400 for a name we can't use (empty, "..", control characters, too long), 403 for a script
@@ -334,7 +357,7 @@ static int checkUpload(const std::string& store, const std::string& name, const 
 	std::string base = baseName(name);
 	if (!isGoodName(base))
 		return 400;
-	if (loc.cgi.count("." + extensionOf(base)) > 0)
+	if (hasCgiExtension(base, loc))
 		return 403;
 	std::error_code error;
 	if (!std::filesystem::is_directory(store, error))
@@ -405,14 +428,19 @@ static Response uploadResponse(const Request& req, const LocationConfig& loc, co
 	return errorResponse(201, server);   // the default page says "201 Created", like a 301's body
 }
 
-// B14b: true if file is a script this location runs: a file that exists, whose extension
-// has a cgi program. A POST to it goes to the CGI, not to the upload: the evaluation
-// tests the CGI with POST too.
-static bool isScript(const std::string& file, const LocationConfig& loc)
+// B14b: true if a POST must run a script instead of uploading: file is a script this
+// location runs (it exists and its extension has a cgi program), or it's a folder asked
+// for with its final '/' whose index file is one, like the folder part below. That's how
+// a POST worked before uploads, and the evaluation tests the CGI with POST.
+static bool isScript(const std::string& file, const std::string& path, const LocationConfig& loc,
+	const ServerConfig& server)
 {
-	if (checkFile(file) != FileCheck::Ok)
+	std::string script = file;
+	if (checkFile(file) == FileCheck::Folder && path.back() == '/')
+		script = indexFileOf(file, indexNameOf(loc, server));
+	if (checkFile(script) != FileCheck::Ok)
 		return false;
-	return loc.cgi.count("." + extensionOf(file)) > 0;
+	return loc.cgi.count("." + extensionOf(script)) > 0;
 }
 
 Response handleRequest(const Request& req, const ServerConfig& server)
@@ -452,7 +480,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 
 	// B14b: a POST to a location with upload_store saves what it carries instead,
 	// unless it asks for a script this location runs: that one goes to the CGI below (B16).
-	if (req.method == Method::Post && !loc->upload_store.empty() && !isScript(file, *loc))
+		if (req.method == Method::Post && !loc->upload_store.empty() && !isScript(file, req.path, *loc, server))
 		return uploadResponse(req, *loc, server);
 
 	FileCheck kind = checkFile(file);
