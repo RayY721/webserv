@@ -34,12 +34,28 @@ static std::string boundaryOf(const std::string& contentType)
 	return boundary;
 }
 
+// True if a parameter starts at pos: before it there are only spaces or tabs, and then a ';'.
+// "; filename=" and ";filename=" both are; the "filename=" inside name="xfilename=" isn't.
+static bool isParameterStart(const std::string& text, std::size_t pos)
+{
+	std::size_t i = pos;
+	while (i > 0 && (text[i - 1] == ' ' || text[i - 1] == '\t'))
+		i--;
+	if (i > 0 && text[i - 1] == ';')
+		return true;
+	return false;
+}
+
 // The value of filename="..." in a part's headers, with its case kept ("Hola.TXT").
+// Only a parameter of its own counts, with any spaces or tabs after its ';' (RFC 7578).
 // Empty if there is none: then the part is a text field, not a file.
 static std::string filenameOf(const std::string& headers)
 {
-	const std::string key = "; filename=\"";
-	std::size_t start = toLowercase(headers).find(key);
+	const std::string key = "filename=\"";
+	std::string lower = toLowercase(headers);
+	std::size_t start = lower.find(key);
+	while (start != std::string::npos && !isParameterStart(lower, start))
+		start = lower.find(key, start + 1);
 	if (start == std::string::npos)
 		return "";
 	start += key.size();

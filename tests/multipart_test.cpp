@@ -135,7 +135,15 @@ int main()
 		"Content-Type: image/png\r\n"
 		"\r\n" + binary + "\r\n------WebKitFormBoundary7MA4YWxkTrZu0gW--\r\n";
 	parses("a Chrome-style body with a binary file", chromeType, chromeBody, {file("foto.png", binary)});
-	
+
+			// From Daniel's review: any amount of whitespace after the ';' is valid, none too.
+	parses("no space before filename= (;filename=)", TYPE,
+		"--XYZ\r\nContent-Disposition: form-data; name=\"f\";filename=\"a.txt\"\r\n\r\nA\r\n--XYZ--\r\n",
+		{file("a.txt", "A")});
+	parses("a tab and spaces before filename=", TYPE,
+		"--XYZ\r\nContent-Disposition: form-data; name=\"f\";\t  filename=\"b.txt\"\r\n\r\nB\r\n--XYZ--\r\n",
+		{file("b.txt", "B")});
+
 	if (failures > 0)
 		return 1;
 	return 0;
