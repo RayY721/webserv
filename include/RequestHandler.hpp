@@ -22,7 +22,7 @@
 // write, 409 if a folder or a link has that name, 500 for any other failure.
 // A GET or POST for a file (or a folder's index file) whose extension has a cgi program in its location gets
 // cgiScript and cgiInterpreter set instead (see Response.hpp), so part A runs the
-// script. Until part A does (A9), the client gets 501.
+// script (A9) and answers with its output.
 // Otherwise, sends the file the path points to, with its Content-Type (404 or 403 if it
 // can't; part A sends a 500 if it then can't open it).
 // A folder sends its index file, or its listing if it has none and autoindex

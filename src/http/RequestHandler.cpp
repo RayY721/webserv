@@ -263,7 +263,8 @@ int bodyHeadersStatus(const Request& req, const ServerConfig& server)
 }
 
 // B16: the Response that tells part A to run file with interpreter (see Response.hpp).
-// Until A runs CGI (A9), the client gets this 501; A ignores it once cgiScript is set.
+// A ignores its status and body once cgiScript is set; the 501 is only what a client
+// would get if a caller ever sent this Response as it is.
 static Response cgiResponse(const std::string& file, const std::string& interpreter, const ServerConfig& server)
 {
 	Response response = errorResponse(501, server);
