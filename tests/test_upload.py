@@ -3,12 +3,14 @@
   the name the URL has after the location's prefix, and gets 201; the saved file is
   identical to what was sent;
 - the folder part of a name is removed, so nothing is written outside upload_store;
-- no name (or one too long), a broken form or no file chosen gets 400; a script name where
-  the location runs CGI, a folder we can't write or look into, or a read-only file gets 403;
+- no name (or one too long), a broken form or no file chosen gets 400; a script name (in any
+  case) where the location runs CGI, a folder we can't write or look into, or a read-only
+  file gets 403;
   a link, a folder or a FIFO with that name gets 409;
 - every name is checked first, so a refused form saves nothing;
 - an existing file is replaced;
-- a POST to a script that exists runs it (CGI), even where upload_store is set."""
+- a POST to a script that exists, or to a folder whose index file is one, runs it (CGI),
+  even where upload_store is set."""
 
 import os
 import tempfile
@@ -26,7 +28,7 @@ UPLOAD_CONFIG = """server {
     client_max_body_size 10485760;
     location / { methods GET; }
     location /uploads { methods GET POST DELETE; root ROOT/up; upload_store ROOT/up; }
-    location /scripts { methods GET POST; root ROOT/sc; upload_store ROOT/sc; cgi .py /usr/bin/python3; }
+    location /scripts { methods GET POST; root ROOT/sc; upload_store ROOT/sc; index run.py; cgi .py /usr/bin/python3; }
     location /put { methods POST; upload_store ROOT/up; }
 }
 """
@@ -253,3 +255,26 @@ def test_post_to_an_existing_script_runs_it():
             assert not (Path(tmp) / "sc" / "a.txt").exists()    # the form went to the script, not to disk
             assert post("/scripts/run.py", b"x", "text/plain").status == 200
 
+def test_script_name_in_upper_case_gets_403():
+    # On macOS x.PY and x.py are the same file, so a GET for x.py would run the upload.
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            assert post("/scripts", *form(part("x.PY", b"print()"))).status == 403
+            assert post("/scripts/y.Py", b"print()", "text/plain").status == 403
+            assert not (Path(tmp) / "sc" / "x.PY").exists()
+            assert not (Path(tmp) / "sc" / "y.Py").exists()
+
+
+def test_post_to_a_folder_whose_index_is_a_script_runs_it():
+    # Before uploads, POST /scripts/ ran the folder's index script: it still must.
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        script = Path(tmp) / "sc" / "run.py"
+        script.write_text(SCRIPT)
+        script.chmod(0o755)
+        with webserv(str(config), port=PORT):
+            response = post("/scripts/", *form(part("a.txt", b"A")))
+            assert response.status == 200
+            assert response.body == b"ran\n"
+            assert not (Path(tmp) / "sc" / "a.txt").exists()    # the form went to the script
