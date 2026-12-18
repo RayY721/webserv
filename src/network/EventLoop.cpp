@@ -27,6 +27,7 @@
 static const int kPollTickMs = 1000;
 static const int kReapRetryMs = 10;
 static const std::chrono::seconds kIdleLimit(60);
+static const std::chrono::seconds kCgiTimeLimit(30);
 static const std::size_t kFileChunkSize = 64 * 1024;
 
 static void closeIdleClients(std::map<int, Client> &clients)
@@ -136,19 +137,37 @@ static void closeIdleClients(std::map<int, Client> &clients)
 	return ClientState::WritingResponse;
 }
 
+// Stops a CGI that must not answer (too much output, too slow) and sends status instead.
+// Resetting cgi closes both pipes, then kills and reaps the child (~CgiProcess). That
+// waitpid blocks, but only after SIGKILL, which the script cannot catch or ignore.
+static void abortCgi(Client& client, int status)
+{
+	client.cgi.reset();
+	client.writeBuffer = serializeResponse(errorResponse(status, *client.server));
+	client.touch();
+	client.state = ClientState::WritingResponse;
+}
+
 // Call once the CGI's output pipe is closed (EOF seen). Reaps the child without
 // blocking: still running → nothing changes, try again next round. Otherwise builds
 // the response from the script's output (502 if C9 refuses it) → WritingResponse.
+// A script killed by a signal or exiting non-zero gets a 502 even if its output looks
+// valid: it may have died in the middle of a body without Content-Length.
 static void finishCgi(Client& client)
 {
-	pid_t reaped;
-
-	reaped = waitpid(client.cgi->pid, nullptr, WNOHANG);
+	int status = 0;
+	pid_t reaped = waitpid(client.cgi->pid, &status, WNOHANG);
 	if (reaped == 0)
 		return ;
 	client.cgi->pid = -1;
+	bool exitedOk = reaped != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 	std::string error;
-	if (parseCgiOutput(client.cgi->output_buffer, client.response, error))
+	if (!exitedOk)
+	{
+		std::cerr << "cgi: script crashed or exited with an error" << std::endl;
+		client.writeBuffer = serializeResponse(errorResponse(502, *client.server));
+	}
+	else if (parseCgiOutput(client.cgi->output_buffer, client.response, error))
 		client.writeBuffer = serializeResponse(client.response);
 	else
 	{
@@ -171,6 +190,14 @@ static void finishCgiClients(std::map<int, Client> &clients)
 
 			if (client.state == ClientState::WaitingCgi && client.cgi->output_fd == -1 && client.cgi->pid != -1)
 				finishCgi(client);
+			// Counted from the start, not from the last output: a script that prints a byte
+			// now and then, or closed its stdout, must not keep its client waiting forever.
+			if (client.state == ClientState::WaitingCgi
+				&& CgiProcess::Clock::now() - client.cgi->start_time > kCgiTimeLimit)
+			{
+				std::cerr << "cgi: script ran longer than " << kCgiTimeLimit.count() << " s" << std::endl;
+				abortCgi(client, 504);
+			}
 			++it;
 		}
 		catch (const std::exception &e)
@@ -294,14 +321,10 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 						}
 						client.cgi->output_buffer.append(tmp, n);
 						// A script that never stops writing would fill memory: stop at C9's limit.
-						// Resetting cgi closes both pipes and kills and reaps the child (~CgiProcess).
 						if (client.cgi->output_buffer.size() > CGI_MAX_OUTPUT)
 						{
 							std::cerr << "cgi output over " << CGI_MAX_OUTPUT << " bytes" << std::endl;
-							client.cgi.reset();
-							client.writeBuffer = serializeResponse(errorResponse(502, *client.server));
-							client.touch();
-							client.state = ClientState::WritingResponse;
+							abortCgi(client, 502);
 						}
 					}
 					else if (fds[i].fd == client.cgi->input_fd)
