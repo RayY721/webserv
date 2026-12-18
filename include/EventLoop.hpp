@@ -16,8 +16,9 @@
 // waits in WaitingCgi. The script's pipes join poll like any socket: the body is written to its
 // stdin, its stdout is read until EOF, then the child is reaped without blocking (retried every
 // round) and the output becomes the response through parseCgiOutput (C9), or a 502.
-// Output over CGI_MAX_OUTPUT is a 502 at once: the pipes are closed and the child is killed.
-// Clients waiting on CGI are not timed out yet: the CGI timeout (C10) is not hooked in.
+// CGI errors (C10): a script killed by a signal or exiting non-zero is a 502, whatever it
+// printed. Output over CGI_MAX_OUTPUT is a 502 and a script still running 30 s after it
+// started is a 504, both at once: the pipes are closed and the child is killed and reaped.
 void runEventLoop(const std::map<int, ListenerInfo> &listeners);
 
 #endif

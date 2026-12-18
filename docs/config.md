@@ -232,7 +232,7 @@ script into a `Response`. It does no I/O and never looks at the exit status.
   child and calls the parser. When it returns false, A sends
   `errorResponse(502, server)`. The parser checks the head limit
   (`CGI_MAX_HEAD`, 8 KiB with its blank line) and the total limit again.
-  Timeouts (504), crashes and the sweep that kills and reaps are C10 (#89).
+  Timeouts (504), crashes and the kill and reap are C10 (#89, below).
 - **Head:** lines end with LF or CRLF, and a blank line must end the head
   (EOF before it is an error). Names are tokens, matched case-insensitively;
   forwarded headers keep the script's casing. Folded lines, lines without
@@ -260,6 +260,26 @@ script into a `Response`. It does no I/O and never looks at the exit status.
 - **Dropped:** `Connection`, `Keep-Alive`, `Proxy-Connection`, `TE`,
   `Trailer` and `Upgrade` (A decides the connection). `Transfer-Encoding` is
   an error.
+
+### C10 — CGI errors and timeouts (#89)
+
+- **Missing or unreadable script:** 404 or 403 from `checkFile()` before
+  anything is started (B16).
+- **Crash or error exit:** a child killed by a signal or exiting non-zero
+  gets 502, even if its output parses. It may have died in the middle of a
+  body without `Content-Length`, which would otherwise be sent as a complete
+  200. A failed `execve` (bad interpreter) is an exit 1, so 502 too.
+- **Garbage output:** `parseCgiOutput` refuses it, 502 (C9).
+- **Too much output:** over `CGI_MAX_OUTPUT`, 502 at once.
+- **Timeout:** a CGI still running 30 s after `start_time` gets 504,
+  counted from the start, not from the last output. This also covers a
+  script that closed its stdout and keeps running.
+- **Kill and reap:** after EOF the child is reaped with
+  `waitpid(WNOHANG)`, retried every round. On a 502 for too much output or a
+  504, `Client::cgi` is reset: `~CgiProcess` sends `SIGKILL` and reaps with a
+  blocking `waitpid`, which returns at once because `SIGKILL` cannot be
+  caught or ignored. `SIGCHLD` keeps its default, so `waitpid` can still
+  collect the status.
 
 ## Still open
 
