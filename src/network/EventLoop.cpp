@@ -25,6 +25,7 @@
 #include "CgiOutput.hpp"
 
 static const int kPollTickMs = 1000;
+static const int kReapRetryMs = 10;
 static const std::chrono::seconds kIdleLimit(60);
 static const std::size_t kFileChunkSize = 64 * 1024;
 
@@ -154,6 +155,9 @@ static void finishCgi(Client& client)
 		std::cerr << "cgi output: " << error << std::endl;
 		client.writeBuffer = serializeResponse(errorResponse(502, *client.server));
 	}
+	// The idle clock kept running while the script ran: without this, a script slower
+	// than kIdleLimit would get its client closed by closeIdleClients before the answer.
+	client.touch();
 	client.state = ClientState::WritingResponse;
 }
 
@@ -193,6 +197,7 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 		// Rebuilt every round: the clients and what each waits for (its state) change between rounds.
 		std::vector<pollfd> fds;
 		std::vector<int> owner;
+		bool reapPending = false;
 		try
 		{
 			for (const auto &entry : listeners)
@@ -214,6 +219,8 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 					fds.push_back({entry.second.cgi->input_fd, POLLOUT, 0});
 					owner.push_back(entry.first);
 				}
+				if (entry.second.state == ClientState::WaitingCgi && entry.second.cgi->output_fd == -1)
+					reapPending = true;
 			}
 		}
 		catch (const std::exception &e)
@@ -223,7 +230,9 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 		}
 
 		// The only place the loop waits. The timeout lets the idle sweep run when no fd is ready.
-		int ready = poll(fds.data(), fds.size(), kPollTickMs);
+		// A child whose output has ended but that wasn't reapable yet has no fd left to wake
+		// poll, so finishCgiClients retries it soon instead of after a full tick.
+		int ready = poll(fds.data(), fds.size(), reapPending ? kReapRetryMs : kPollTickMs);
 		if (ready == -1)
 		{
 			std::cerr << "poll: " << std::strerror(errno) << std::endl;
@@ -284,6 +293,16 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 							continue;
 						}
 						client.cgi->output_buffer.append(tmp, n);
+						// A script that never stops writing would fill memory: stop at C9's limit.
+						// Resetting cgi closes both pipes and kills and reaps the child (~CgiProcess).
+						if (client.cgi->output_buffer.size() > CGI_MAX_OUTPUT)
+						{
+							std::cerr << "cgi output over " << CGI_MAX_OUTPUT << " bytes" << std::endl;
+							client.cgi.reset();
+							client.writeBuffer = serializeResponse(errorResponse(502, *client.server));
+							client.touch();
+							client.state = ClientState::WritingResponse;
+						}
 					}
 					else if (fds[i].fd == client.cgi->input_fd)
 					{
