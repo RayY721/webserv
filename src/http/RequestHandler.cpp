@@ -480,7 +480,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 
 	// B14b: a POST to a location with upload_store saves what it carries instead,
 	// unless it asks for a script this location runs: that one goes to the CGI below (B16).
-		if (req.method == Method::Post && !loc->upload_store.empty() && !isScript(file, req.path, *loc, server))
+	if (req.method == Method::Post && !loc->upload_store.empty() && !isScript(file, req.path, *loc, server))
 		return uploadResponse(req, *loc, server);
 
 	FileCheck kind = checkFile(file);
