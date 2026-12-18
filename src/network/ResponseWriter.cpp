@@ -31,7 +31,7 @@ std::string reasonPhrase(int status)
 
 	auto it = kStatusReasons.find(status);
 	if (it == kStatusReasons.end())
-		return "Unknown";
+		return "";	// a code we don't know: just the number, like NGINX ("HTTP/1.1 418 ")
 	else
 		return it->second;
 }
