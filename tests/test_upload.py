@@ -167,6 +167,7 @@ def test_unwritable_folder_gets_403():
         finally:
             (Path(tmp) / "up").chmod(0o755)    # so the temp folder can be deleted
 
+
 def test_name_too_long_gets_400():
     # Over 255 bytes the system can't create the file, so it's not a usable name.
     with tempfile.TemporaryDirectory() as tmp:
