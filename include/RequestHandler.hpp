@@ -16,6 +16,10 @@
 // file or a symlink asked for with '/'). A symlink itself is removed, never followed.
 // 404 if there is nothing, 403 if it can't be reached or its folder isn't writable,
 // 500 for any other failure (a folder only partly deleted, for example).
+// A POST to a location with upload_store saves the form's files, or the raw body under
+// the URL's last name, in upload_store, and gets 201. 400 if there's nothing to save or
+// no usable name, 403 for a script name the location would run or a folder it can't
+// write, 409 if a folder or a link has that name, 500 for any other failure.
 // A GET or POST for a file (or a folder's index file) whose extension has a cgi program in its location gets
 // cgiScript and cgiInterpreter set instead (see Response.hpp), so part A runs the
 // script. Until part A does (A9), the client gets 501.

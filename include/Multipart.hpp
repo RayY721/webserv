@@ -16,6 +16,9 @@ struct UploadedFile
 	std::string content;
 };
 
+// B14b: true if contentType is multipart/form-data (in any case): the body is a browser form.
+bool isMultipart(const std::string& contentType);
+
 // B14a: reads a multipart/form-data body and adds every file in it to files.
 // contentType is the value of the request's Content-Type header, which holds the
 // separator ("multipart/form-data; boundary=XYZ").

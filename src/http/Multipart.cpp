@@ -11,16 +11,23 @@ static std::string toLowercase(std::string text)
 	return text;
 }
 
+bool isMultipart(const std::string& contentType)
+{
+	const std::string type = "multipart/form-data";
+	if (toLowercase(contentType).compare(0, type.size(), type) == 0)
+		return true;
+	return false;
+}
+
 // The separator from the Content-Type value, without quotes:
 // "multipart/form-data; boundary=XYZ" -> "XYZ" (boundary="XYZ" gives XYZ too).
 // Empty if the value doesn't start with multipart/form-data or has no boundary=.
 static std::string boundaryOf(const std::string& contentType)
 {
-	const std::string type = "multipart/form-data";
 	const std::string key = "boundary=";
-	std::string lower = toLowercase(contentType);
-	if (lower.compare(0, type.size(), type) != 0)
+	if (!isMultipart(contentType))
 		return "";
+	std::string lower = toLowercase(contentType);
 	std::size_t start = lower.find(key);
 	if (start == std::string::npos)
 		return "";

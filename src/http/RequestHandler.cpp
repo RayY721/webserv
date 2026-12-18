@@ -2,6 +2,7 @@
 #include "ResponseWriter.hpp"
 #include "Router.hpp"
 #include "StaticFile.hpp"
+#include "Multipart.hpp"
 
 #include <string>
 #include <cctype>
@@ -11,6 +12,7 @@
 #include <vector>
 #include <set>
 #include <system_error>
+#include <fstream>
 
 // The path written back as a URL: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
@@ -171,6 +173,7 @@ static Response fileResponse(const std::string& file)
 // B13: a body the headers refuse (413, 400 or 501) is answered first, before B6a.
 // B16: a file (or a folder's index file) whose extension has a cgi program in its location
 // goes to cgiResponse instead of being sent (fileOrCgi).
+// B14b: a POST to a location with upload_store goes to uploadResponse right after DELETE.
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -280,6 +283,99 @@ static Response fileOrCgi(const std::string& file, const LocationConfig& loc, co
 	return fileResponse(file);
 }
 
+// B14b: the name without any folder part, as Kunlei's rule says: "../../etc/passwd" -> "passwd".
+static std::string baseName(const std::string& name)
+{
+	std::size_t slash = name.rfind('/');
+	if (slash == std::string::npos)
+		return name;
+	return name.substr(slash + 1);
+}
+
+// B14b: a name we can save a file under: not empty, not "." or "..", and no control
+// characters (a '\0' would cut the name short).
+static bool isGoodName(const std::string& name)
+{
+	if (name.empty() || name == "." || name == "..")
+		return false;
+	for (std::size_t i = 0; i < name.size(); i++)
+	{
+		unsigned char c = static_cast<unsigned char>(name[i]);
+		if (c < 32 || c == 127)
+			return false;
+	}
+	return true;
+}
+
+// B14b: writes content to path, replacing what was there. False if it can't.
+static bool writeFile(const std::string& path, const std::string& content)
+{
+	std::ofstream file(path, std::ios::binary | std::ios::trunc);
+	if (!file)
+		return false;
+	file.write(content.data(), static_cast<std::streamsize>(content.size()));
+	if (!file)
+		return false;
+	return true;
+}
+
+// B14b: saves one uploaded file as store/name. 0 if it worked, else the status to answer:
+// 400 for a name we can't use, 403 for a script this location would run (a GET could run it
+// later) or a folder we can't write, 409 if a folder, a link or a FIFO already has that
+// name (never written through), 500 for any other failure.
+static int saveUpload(const std::string& store, const std::string& name, const std::string& content,
+	const LocationConfig& loc)
+{
+	std::string base = baseName(name);
+	if (!isGoodName(base))
+		return 400;
+	if (loc.cgi.count("." + extensionOf(base)) > 0)
+		return 403;
+	std::error_code error;
+	if (!std::filesystem::is_directory(store, error))
+		return 500;   // upload_store doesn't exist: a config problem
+	if (access(store.c_str(), W_OK) == -1)
+		return 403;
+	std::string path = indexFileOf(store, base);   // store + '/' + base
+	std::filesystem::file_status info = std::filesystem::symlink_status(path, error);
+	if (info.type() != std::filesystem::file_type::not_found
+		&& info.type() != std::filesystem::file_type::regular)
+		return 409;
+	if (!writeFile(path, content))
+		return 500;
+	return 0;
+}
+
+// B14b: a POST to a location with upload_store. Saves the form's files, or the raw body
+// under the URL's last name ("POST /uploads/notes.txt" -> notes.txt), in upload_store.
+// 201 if all were saved; 400 if there's nothing to save or no name; else saveUpload's status.
+static Response uploadResponse(const Request& req, const std::string& file, const LocationConfig& loc,
+	const ServerConfig& server)
+{
+	std::string type;
+	if (req.headers.count("content-type") == 1)
+		type = req.headers.at("content-type");
+	int status = 0;
+	if (isMultipart(type))
+	{
+		std::vector<UploadedFile> files;
+		if (!parseMultipart(type, req.body, files) || files.empty())
+			return errorResponse(400, server);   // a broken form, or no file chosen
+		for (std::size_t i = 0; status == 0 && i < files.size(); i++)
+			status = saveUpload(loc.upload_store, files[i].filename, files[i].content, loc);
+	}
+	else
+	{
+		std::error_code error;
+		if (req.path.back() == '/' || std::filesystem::is_directory(file, error))
+			return errorResponse(400, server);   // a raw body needs a file name in the URL
+		status = saveUpload(loc.upload_store, req.path, req.body, loc);
+	}
+	if (status != 0)
+		return errorResponse(status, server);
+	return errorResponse(201, server);   // the default page says "201 Created", like a 301's body
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	// B13: a body we can't accept is refused before anything else, like NGINX.
@@ -314,6 +410,10 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	// B12: DELETE removes what file points to instead of sending it.
 	if (req.method == Method::Delete)
 		return deleteResponse(file, req.path, server);
+
+	// B14b: a POST to a location with upload_store saves what it carries instead.
+	if (req.method == Method::Post && !loc->upload_store.empty())
+		return uploadResponse(req, file, *loc, server);
 
 	FileCheck kind = checkFile(file);
 	// Nothing there, or not a regular file (a FIFO, a device...): 404, like NGINX.
