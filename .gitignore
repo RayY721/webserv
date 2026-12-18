@@ -16,3 +16,4 @@ __pycache__/
 /static_file_test
 /cgi_test
 /cgi_output_test
+/multipart_test

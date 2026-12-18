@@ -5,13 +5,14 @@ ROUTER_TEST = router_test
 STATIC_FILE_TEST = static_file_test
 CGI_TEST = cgi_test
 CGI_OUTPUT_TEST = cgi_output_test
+MULTIPART_TEST = multipart_test
 
 CXX = c++
 CXXFLAGS = -Wall -Wextra -Werror -std=c++17 -Iinclude
 
 CONFIG_SRCS = src/config/ConfigLexer.cpp src/config/ConfigParser.cpp
 NETWORK_SRCS = src/network/Listener.cpp src/network/Client.cpp src/network/EventLoop.cpp src/network/ResponseWriter.cpp
-HTTP_SRCS = src/http/RequestParser.cpp src/http/RequestHandler.cpp src/http/Router.cpp src/http/StaticFile.cpp
+HTTP_SRCS = src/http/RequestParser.cpp src/http/RequestHandler.cpp src/http/Router.cpp src/http/StaticFile.cpp src/http/Multipart.cpp
 CGI_SRCS = src/cgi/CgiRunner.cpp src/cgi/CgiEnv.cpp src/cgi/CgiOutput.cpp
 SRCS = main.cpp $(CONFIG_SRCS) $(NETWORK_SRCS) $(HTTP_SRCS) $(CGI_SRCS)
 OBJS = $(SRCS:.cpp=.o)
@@ -33,6 +34,9 @@ CGI_TEST_OBJS = $(CGI_TEST_SRCS:.cpp=.o)
 
 CGI_OUTPUT_TEST_SRCS = tests/cgi_output_test.cpp src/cgi/CgiOutput.cpp
 CGI_OUTPUT_TEST_OBJS = $(CGI_OUTPUT_TEST_SRCS:.cpp=.o)
+
+MULTIPART_TEST_SRCS = tests/multipart_test.cpp src/http/Multipart.cpp
+MULTIPART_TEST_OBJS = $(MULTIPART_TEST_SRCS:.cpp=.o)
 
 all: $(NAME)
 
@@ -57,14 +61,17 @@ $(CGI_TEST): $(CGI_TEST_OBJS)
 $(CGI_OUTPUT_TEST): $(CGI_OUTPUT_TEST_OBJS)
 	$(CXX) $(CXXFLAGS) $(CGI_OUTPUT_TEST_OBJS) -o $(CGI_OUTPUT_TEST)
 
+$(MULTIPART_TEST): $(MULTIPART_TEST_OBJS)
+	$(CXX) $(CXXFLAGS) $(MULTIPART_TEST_OBJS) -o $(MULTIPART_TEST)
+
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(DUMP_OBJS) $(REQUEST_DUMP_OBJS) $(ROUTER_TEST_OBJS) $(STATIC_FILE_TEST_OBJS) $(CGI_TEST_OBJS) $(CGI_OUTPUT_TEST_OBJS)
+	rm -f $(OBJS) $(DUMP_OBJS) $(REQUEST_DUMP_OBJS) $(ROUTER_TEST_OBJS) $(STATIC_FILE_TEST_OBJS) $(CGI_TEST_OBJS) $(CGI_OUTPUT_TEST_OBJS) $(MULTIPART_TEST_OBJS)
 
 fclean: clean
-	rm -f $(NAME) $(DUMP) $(REQUEST_DUMP) $(ROUTER_TEST) $(STATIC_FILE_TEST) $(CGI_TEST) $(CGI_OUTPUT_TEST)
+	rm -f $(NAME) $(DUMP) $(REQUEST_DUMP) $(ROUTER_TEST) $(STATIC_FILE_TEST) $(CGI_TEST) $(CGI_OUTPUT_TEST) $(MULTIPART_TEST)
 
 re: fclean all
 
