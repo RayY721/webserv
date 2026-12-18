@@ -1,9 +1,11 @@
 """Tests for C11: each config in conf/eval/ shows the evaluation check it is made for.
-Uploading with POST is not checked yet: saving the file is B14b."""
+Pages are compared with the whole file: each site's index.html names the other site in a link."""
 
 from helpers import ROOT, run_webserv, send, webserv
 
 PORT = 8080
+SITE_A = (ROOT / "www/site-a/index.html").read_bytes()
+SITE_B = (ROOT / "www/site-b/index.html").read_bytes()
 
 
 def get(path, port=PORT):
@@ -18,8 +20,8 @@ def request(method, path, body="", extra=""):
 
 def test_ports_serve_different_sites():
     with webserv("conf/eval/ports.conf", port=PORT):
-        assert b"Site A" in get("/", 8080).body
-        assert b"Site B" in get("/", 8081).body
+        assert get("/", 8080).body == SITE_A
+        assert get("/", 8081).body == SITE_B
         for port in (8082, 8083):
             response = get("/", port)
             assert response.status == 200
@@ -52,8 +54,8 @@ def test_body_limit_accepts_a_small_body():
 
 def test_routes_go_to_different_folders():
     with webserv("conf/eval/routes.conf", port=PORT):
-        assert b"Site A" in get("/a/").body
-        assert b"Site B" in get("/b/").body
+        assert get("/a/").body == SITE_A
+        assert get("/b/").body == SITE_B
         assert b"Index of" in get("/list/").body
 
 
@@ -86,10 +88,35 @@ def test_methods_delete_with_and_without_permission():
         target.unlink(missing_ok=True)
 
 
+def test_methods_unknown_method_gets_405_and_server_keeps_running():
+    with webserv("conf/eval/methods.conf", port=PORT):
+        assert request("FOO", "/").status == 405
+        assert get("/").status == 200
+
+
 def test_duplicate_port_does_not_start():
     result = run_webserv("conf/eval/duplicate_port.conf")
     assert result.returncode == 1
     assert "line 11: 127.0.0.1:8080 conflicts with 127.0.0.1:8080 on line 6" in result.stderr
+
+
+def test_uploads_form_post_saves_the_same_bytes():
+    image = (ROOT / "www/site-a/image.png").read_bytes()
+    target = ROOT / "www/uploads/image.png"
+    boundary = "----evalboundary"
+    body = (f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="image.png"\r\n'
+            "Content-Type: image/png\r\n\r\n").encode() + image + f"\r\n--{boundary}--\r\n".encode()
+    head = ("POST /uploads/ HTTP/1.1\r\nHost: localhost\r\n"
+            f"Content-Type: multipart/form-data; boundary={boundary}\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n")
+    try:
+        with webserv("conf/eval/uploads.conf", port=PORT):
+            assert send(head.encode() + body, port=PORT).status == 201
+            assert target.read_bytes() == image
+            assert get("/uploads/image.png").body == image
+    finally:
+        target.unlink(missing_ok=True)
 
 
 def test_uploads_list_download_and_delete():
