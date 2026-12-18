@@ -310,3 +310,35 @@ PORT = 8080   # must be the same port as "listen" in CONFIG
 - **curl** builds the request itself and sends it all at once. It cannot send a broken request (`GET HTTP/1.1`, which must give 400) or a request in pieces. Those are exactly the cases where servers crash.
 - **C++** would need a whole socket client for each test, plus a new Makefile rule. A lot of code to check one 404.
 - **Python** does it in the few lines above, with nothing to install. And with the template, nobody needs to learn it. It is also the first language the subject suggests for tests (page 11).
+
+---
+
+## 9. Stress test with siege (by hand)
+
+The evaluation runs `siege -b` against the server. This is not in `run_all.py`: it takes minutes and needs four terminals. Run it before a PR that changes the event loop, and paste the results in the PR.
+
+`www/site-a/empty.html` is an empty file. It exists only for this test, so siege measures the server and not the disk.
+
+Run every command from the root of the repo:
+
+| Terminal | Command | What it shows |
+| --- | --- | --- |
+| 1 · server | `make && ./webserv conf/default.conf` | |
+| 2 · memory | `PID=$(pgrep -x webserv); while true; do echo "$(date +%T) $(ps -o rss= -p $PID) KB"; sleep 5; done` | The memory the server uses (RSS), every 5 s. Start it after the server and before siege |
+| 3 · load | `siege -b -c 25 -t 10M http://127.0.0.1:8080/empty.html` | 25 users, no pause, 10 minutes |
+| 4 · connections | `lsof -p $(pgrep -x webserv) \| grep -E "TCP\|PIPE"` | The sockets and pipes the server has open |
+
+While siege runs, send a CGI request from terminal 4:
+
+```bash
+curl -i -w "\ntime: %{time_total}s\n" --data "hello" http://127.0.0.1:8080/cgi-bin/test.py
+```
+
+**It passes when:**
+
+- Siege shows `Availability` above 99.5% and `Failed transactions: 0`.
+- The memory goes up a little at the start, then stays flat. A leak grows with every request: after millions of requests it would be megabytes.
+- After siege stops, `lsof` shows only the two `LISTEN` lines (8080 and 8081). Any `ESTABLISHED` or `CLOSE_WAIT` line left is a connection that was never closed.
+- The CGI answers 200 with `fds: 0 1 2`: no client socket of the server leaked into the CGI.
+
+On macOS there is no `/proc`, and RSS can drop when macOS compresses memory. So a flat RSS is not proof that there are no leaks: A11 checks that with a leak checker.
