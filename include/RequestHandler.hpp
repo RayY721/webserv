@@ -17,9 +17,12 @@
 // 404 if there is nothing, 403 if it can't be reached or its folder isn't writable,
 // 500 for any other failure (a folder only partly deleted, for example).
 // A POST to a location with upload_store saves the form's files, or the raw body under
-// the URL's last name, in upload_store, and gets 201. 400 if there's nothing to save or
-// no usable name, 403 for a script name the location would run or a folder it can't
-// write, 409 if a folder or a link has that name, 500 for any other failure.
+// the name the URL has after the location's prefix, in upload_store, and gets 201.
+// Every name is checked first, so a refused upload saves nothing. 400 if there's nothing
+// to save or no usable name, 403 for a script name the location would run, a folder it
+// can't write or look into, or a read-only file, 409 if something that isn't a regular
+// file (a folder, a link, a FIFO...) has that name, 500 for any other failure.
+// A POST to a script that exists still goes to the CGI, as below.
 // A GET or POST for a file (or a folder's index file) whose extension has a cgi program in its location gets
 // cgiScript and cgiInterpreter set instead (see Response.hpp), so part A runs the
 // script (A9) and answers with its output.
