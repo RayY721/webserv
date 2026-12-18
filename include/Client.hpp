@@ -18,7 +18,7 @@
 enum class ClientState
 {
 	ReadingHead,		// Wait for POLLIN until the head is complete.		Next: ReadingBody or WritingResponse (error)
-	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: Processing or WritingResponse (error)
+	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: WaitingCgi (CGI) or WritingResponse
 	Processing,			// B builds the Response. No socket I/O.			Next: WritingResponse or WaitingCgi
 	WaitingCgi,			// Wait on the CGI pipes, not on this socket.		Next: WritingResponse
 	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, or ReadingHead (keep-alive)
@@ -39,7 +39,8 @@ class Client
 		using Clock = std::chrono::steady_clock;
 
 		// server: the config of the listening socket that accepted this client.
-		Client(int fd, const ServerConfig* server);
+		// port: the port of that listening socket.
+		Client(int fd, const ServerConfig* server, unsigned short port);
 		~Client();
 
 		// One fd, one owner. A copy would close the socket twice, and the second close could hit another client's fd.
@@ -62,24 +63,25 @@ class Client
 		// it may already be the start of the next request.
 		void resetForNextRequest();
 
-		const int			fd;
-		const ServerConfig*	server;				// Not owned. Set at accept(), never changes.
-		ClientState			state = ClientState::ReadingHead;
+		const int				fd;
+		const ServerConfig*		server;				// Not owned. Set at accept(), never changes.
+		const unsigned short	port;				// Port of the listener that accepted it (SERVER_PORT for CGI). Set at accept(), never changes.
+		ClientState				state = ClientState::ReadingHead;
 
-		std::string			readBuffer;			// Bytes received, not yet used by the parser.
-		std::string			writeBuffer;		// Response bytes to send.
-		std::size_t			bytesSent = 0;		// Bytes of writeBuffer already sent.
-		int					fileFd = -1;		// Fd of opened file, if any.
-		std::size_t			fileBytesLeft = 0;	// Bytes of the file still to read. 0: file done.
-		Clock::time_point	lastActivity;		// Set by the constructor and touch().
+		std::string				readBuffer;			// Bytes received, not yet used by the parser.
+		std::string				writeBuffer;		// Response bytes to send.
+		std::size_t				bytesSent = 0;		// Bytes of writeBuffer already sent.
+		int						fileFd = -1;		// Fd of opened file, if any.
+		std::size_t				fileBytesLeft = 0;	// Bytes of the file still to read. 0: file done.
+		Clock::time_point		lastActivity;		// Set by the constructor and touch().
 
-		Request				request;
-		Response			response;
-		BodyReader			bodyReader;
+		Request					request;
+		Response				response;
+		BodyReader				bodyReader;
 
 		std::unique_ptr<CgiProcess> cgi;		// Empty when no CGI is running.
-		bool				closeAfterWrite = false;	// true: Closing after the response.
-														// false: keep-alive.
+		bool					closeAfterWrite = false;	// true: Closing after the response.
+															// false: keep-alive.
 };
 
 #endif
