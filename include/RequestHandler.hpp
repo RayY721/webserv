@@ -18,7 +18,8 @@
 // 500 for any other failure (a folder only partly deleted, for example).
 // A POST to a location with upload_store saves the form's files, or the raw body under
 // the name the URL has after the location's prefix, in upload_store, and gets 201.
-// Every name is checked first, so a refused upload saves nothing. 400 if there's nothing
+// Every name is checked first, so a 4xx saves nothing (a 500, a failed write, may leave
+// some files behind). 400 if there's nothing
 // to save or no usable name, 403 for a script name the location would run, a folder it
 // can't write or look into, or a read-only file, 409 if something that isn't a regular
 // file (a folder, a link, a FIFO...) has that name, 500 for any other failure.

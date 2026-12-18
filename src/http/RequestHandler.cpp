@@ -316,7 +316,7 @@ static bool writeFile(const std::string& path, const std::string& content)
 	if (!file)
 		return false;
 	file.write(content.data(), static_cast<std::streamsize>(content.size()));
-	file.close();	// the last bytes reach the disk here, so a full disk shows up only now
+	file.close();	// the last bytes are handed to the system here, so a write error shows up only now
 	if (file.fail())
 		return false;
 	return true;
@@ -362,7 +362,9 @@ static int checkUpload(const std::string& store, const std::string& name, const 
 
 // B14b: a POST to a location with upload_store. Saves the form's files, or the raw body
 // under the URL's last name ("POST /uploads/notes.txt" -> notes.txt), in upload_store.
-// Every name is checked before anything is written, so a refused upload saves nothing.
+// Every name is checked before anything is written, so a 4xx saves nothing (a 500, a
+// failed write, may leave some files behind). Two files with the same name: the last one
+// wins, like an existing file is replaced.
 // 201 if all were saved; 400 if there's nothing to save or no name; else checkUpload's status,
 // or 500 if a write fails.
 static Response uploadResponse(const Request& req, const LocationConfig& loc, const ServerConfig& server)
