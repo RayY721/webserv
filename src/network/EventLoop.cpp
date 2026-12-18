@@ -28,6 +28,7 @@ static const int kPollTickMs = 1000;
 static const int kReapRetryMs = 10;
 static const std::chrono::seconds kIdleLimit(60);
 static const std::chrono::seconds kCgiTimeLimit(30);
+static const std::chrono::seconds kLingerLimit(5);
 static const std::size_t kFileChunkSize = 64 * 1024;
 
 static void closeIdleClients(std::map<int, Client> &clients)
@@ -37,6 +38,15 @@ static void closeIdleClients(std::map<int, Client> &clients)
 		try
 		{
 			Client &client = it->second;
+			// Before the kIdleLimit check, which skips every client idle for less than 60 s.
+			if (client.state == ClientState::Lingering)
+			{
+				if (client.isIdleLongerThan(kLingerLimit))
+					it = clients.erase(it);
+				else
+					++it;
+				continue;
+			}
 			if (!client.isIdleLongerThan(kIdleLimit))
 			{
 				++it;
@@ -49,6 +59,7 @@ static void closeIdleClients(std::map<int, Client> &clients)
 			else if ((client.state == ClientState::ReadingHead && !client.readBuffer.empty()) || client.state == ClientState::ReadingBody)
 			{
 				client.writeBuffer = serializeResponse(errorResponse(408, *client.server));
+				client.lingerAfterWrite = true;
 				client.state = ClientState::WritingResponse;
 				client.touch();
 				++it;
@@ -375,6 +386,9 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 						clients.erase(cit);
 						continue;
 					}
+					// Discard, and no touch(): a client that never stops sending must still hit kLingerLimit.
+					if (client.state == ClientState::Lingering)
+						continue;
 					client.readBuffer.append(tmp, n);
 					ParseStatus status = ParseStatus::NeedMore;
 					if (client.state == ClientState::ReadingHead)
@@ -406,6 +420,7 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 					if (status == ParseStatus::Error)
 					{
 						client.writeBuffer = serializeResponse(errorResponse(errorStatus, *client.server));
+						client.lingerAfterWrite = true;
 						client.state = ClientState::WritingResponse;
 					}
 					client.touch();
@@ -426,7 +441,12 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 					{
 						if (client.fileBytesLeft == 0)
 						{
-							clients.erase(cit);
+							// close() with unread bytes makes the kernel send a reset, and the client can lose the
+							// response. So only end our side, and keep reading until the client closes too.
+							if (client.lingerAfterWrite && shutdown(client.fd, SHUT_WR) == 0)
+								client.state = ClientState::Lingering;
+							else
+								clients.erase(cit);
 							continue;
 						}
 						else

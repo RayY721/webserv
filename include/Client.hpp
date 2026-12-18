@@ -21,7 +21,8 @@ enum class ClientState
 	ReadingBody,		// Wait for POLLIN until the body is complete.		Next: WaitingCgi (CGI) or WritingResponse
 	Processing,			// B builds the Response. No socket I/O.			Next: WritingResponse or WaitingCgi
 	WaitingCgi,			// Wait on the CGI pipes, not on this socket.		Next: WritingResponse
-	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, or ReadingHead (keep-alive)
+	WritingResponse,	// Wait for POLLOUT until every byte is sent.		Next: Closing, Lingering (lingerAfterWrite), or ReadingHead (keep-alive)
+	Lingering,			// Response sent, our side shut down. Wait for POLLIN and discard the bytes.	Next: Closing (EOF or time limit)
 	Closing				// Nothing to wait for: the loop removes the client.
 };
 
@@ -48,17 +49,18 @@ class Client
 		Client& operator=(const Client&) = delete;
 
 		// The poll() events this client needs now, from its state:
-		// POLLIN while ReadingHead or ReadingBody, POLLOUT while WritingResponse, 0 otherwise.
+		// POLLIN while ReadingHead, ReadingBody or Lingering, POLLOUT while WritingResponse, 0 otherwise.
 		// poll() reports POLLHUP and POLLERR whatever we ask for.
 		short pollEvents() const;
 
-		// Call after every recv() or send() on this socket that returned more than 0.
+		// Call after every recv() or send() on this socket that returned more than 0,
+		// except while Lingering: its time limit counts from the last send().
 		void touch();
 		// For the idle timeout (A6, 408).
 		bool isIdleLongerThan(std::chrono::seconds limit) const;
 
 		// Keep-alive: get ready for the next request on the same connection.
-		// Clears request, response, bodyReader, writeBuffer, bytesSent, cgi, closeAfterWrite, and fileBytesLeft
+		// Clears request, response, bodyReader, writeBuffer, bytesSent, cgi, closeAfterWrite, lingerAfterWrite, and fileBytesLeft
 		// and sets the state to ReadingHead. Closes fileFd. Keeps readBuffer: the bytes left in
 		// it may already be the start of the next request.
 		void resetForNextRequest();
@@ -82,6 +84,8 @@ class Client
 		std::unique_ptr<CgiProcess> cgi;		// Empty when no CGI is running.
 		bool					closeAfterWrite = false;	// true: Closing after the response.
 															// false: keep-alive.
+		bool					lingerAfterWrite = false;	// true: Lingering after the response, because the client
+															// may still be sending (early error).
 };
 
 #endif

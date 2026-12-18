@@ -16,7 +16,7 @@ Client::~Client()
 
 short Client::pollEvents() const
 {
-	if (state == ClientState::ReadingHead || state == ClientState::ReadingBody)
+	if (state == ClientState::ReadingHead || state == ClientState::ReadingBody || state == ClientState::Lingering)
 		return POLLIN;
 	else if (state == ClientState::WritingResponse)
 		return POLLOUT;
@@ -48,4 +48,5 @@ void Client::resetForNextRequest()
 	fileFd = -1;
 	fileBytesLeft = 0;
 	closeAfterWrite = false;
+	lingerAfterWrite = false;
 }
