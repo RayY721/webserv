@@ -123,10 +123,17 @@ written. They describe intended behavior, not tested implementation.
   308 meant for a POST needs `methods GET POST`.
 - Uploads require both `upload_store` and POST in `methods`; POST creates a
   file and returns 201. The filename is the form's filename, or the final URI
-  segment for a raw body (`POST /uploads/notes.txt` -> `notes.txt`). Any
+  segment for a raw body (`POST /uploads/notes.txt` -> `notes.txt`); a raw body
+  with nothing after the location's prefix (`POST /uploads`) gets 400. Any
   directory part is removed (`../../etc/passwd` -> `passwd`) so nothing is
   written outside `upload_store`. An existing file with that name is replaced.
   GET downloads and DELETE deletes as on any route; PUT gets 405.
+  A name whose extension has `cgi` in the same location, in any case (`.PY`
+  too), gets 403, so an upload can't be run later. A POST to a script that
+  already exists (or to a folder whose index file is one) runs it as CGI
+  instead. The 403 only looks at the upload's own location: don't point
+  `upload_store` into a folder that another location runs as CGI, or uploaded
+  scripts could run there.
 - A request runs as CGI when its script extension matches `cgi` in the
   selected location and its method is GET or POST and permitted by `methods`.
   Other files are served normally; DELETE does not run CGI. The CGI working

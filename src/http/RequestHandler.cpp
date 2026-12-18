@@ -2,6 +2,7 @@
 #include "ResponseWriter.hpp"
 #include "Router.hpp"
 #include "StaticFile.hpp"
+#include "Multipart.hpp"
 
 #include <string>
 #include <cctype>
@@ -11,6 +12,7 @@
 #include <vector>
 #include <set>
 #include <system_error>
+#include <fstream>
 
 // The path written back as a URL: "/my docs" -> "/my%20docs".
 // Letters, digits, '/' and "-._~" stay; any other byte becomes %XX, so a space,
@@ -171,6 +173,8 @@ static Response fileResponse(const std::string& file)
 // B13: a body the headers refuse (413, 400 or 501) is answered first, before B6a.
 // B16: a file (or a folder's index file) whose extension has a cgi program in its location
 // goes to cgiResponse instead of being sent (fileOrCgi).
+// B14b: a POST to a location with upload_store goes to uploadResponse right after DELETE,
+// unless it asks for a script that exists (isScript): that one still goes to the CGI.
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -281,6 +285,164 @@ static Response fileOrCgi(const std::string& file, const LocationConfig& loc, co
 	return fileResponse(file);
 }
 
+// B14b: the name without any folder part (docs/config.md): "../../etc/passwd" -> "passwd".
+static std::string baseName(const std::string& name)
+{
+	std::size_t slash = name.rfind('/');
+	if (slash == std::string::npos)
+		return name;
+	return name.substr(slash + 1);
+}
+
+// B14b: a name we can save a file under: not empty, not "." or "..", and no control
+// characters (a '\0' would cut the name short).
+static bool isGoodName(const std::string& name)
+{
+	if (name.empty() || name == "." || name == "..")
+		return false;
+	for (std::size_t i = 0; i < name.size(); i++)
+	{
+		unsigned char c = static_cast<unsigned char>(name[i]);
+		if (c < 32 || c == 127)
+			return false;
+	}
+	return true;
+}
+
+// B14b: writes content to path, replacing what was there. False if it can't.
+static bool writeFile(const std::string& path, const std::string& content)
+{
+	std::ofstream file(path, std::ios::binary | std::ios::trunc);
+	if (!file)
+		return false;
+	file.write(content.data(), static_cast<std::streamsize>(content.size()));
+	file.close();	// the last bytes are handed to the system here, so a write error shows up only now
+	if (file.fail())
+		return false;
+	return true;
+}
+
+// B14b: text with every letter in lowercase: ".PY" -> ".py".
+static std::string lowercase(const std::string& text)
+{
+	std::string result = text;
+	for (std::size_t i = 0; i < result.size(); i++)
+		result[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(result[i])));
+	return result;
+}
+
+// B14b: true if this location runs files with name's extension, ignoring case. On macOS
+// "evil.PY" and "evil.py" are the same file, so a GET for evil.py would run an upload
+// called evil.PY. Only for refusing uploads: fileOrCgi still compares exactly (B16).
+static bool hasCgiExtension(const std::string& name, const LocationConfig& loc)
+{
+	std::string extension = lowercase("." + extensionOf(name));
+	for (const auto& entry : loc.cgi)	// a map has no index; entry.first is ".py"
+	{
+		if (lowercase(entry.first) == extension)
+			return true;
+	}
+	return false;
+}
+
+// B14b: checks that one uploaded file can be saved as store/name, and puts that path in path.
+// 0 if it can, else the status to answer:
+// 400 for a name we can't use (empty, "..", control characters, too long), 403 for a script
+// this location would run (a GET could run it later), a folder we can't write or look into,
+// or a file we may not change, 409 if a folder, a link or a FIFO already has that name
+// (never written through), 500 for any other failure.
+static int checkUpload(const std::string& store, const std::string& name, const LocationConfig& loc,
+	std::string& path)
+{
+	std::string base = baseName(name);
+	if (!isGoodName(base))
+		return 400;
+	if (hasCgiExtension(base, loc))
+		return 403;
+	std::error_code error;
+	if (!std::filesystem::is_directory(store, error))
+		return 500;   // upload_store doesn't exist: a config problem
+	if (access(store.c_str(), W_OK) == -1)
+		return 403;
+	path = indexFileOf(store, base);   // store + '/' + base
+	std::filesystem::file_status info = std::filesystem::symlink_status(path, error);
+	// none: we couldn't even look. (A new file is not_found, which is fine.)
+	if (info.type() == std::filesystem::file_type::none)
+	{
+		if (error == std::errc::filename_too_long)
+			return 400;   // over 255 bytes: not a usable name
+		if (error == std::errc::permission_denied)
+			return 403;   // a folder we may write but not look into (no x bit)
+		return 500;
+	}
+	if (info.type() != std::filesystem::file_type::not_found
+		&& info.type() != std::filesystem::file_type::regular)
+		return 409;
+	if (info.type() == std::filesystem::file_type::regular && access(path.c_str(), W_OK) == -1)
+		return 403;   // a read-only file: we may not change it, like DELETE's 403
+	return 0;
+}
+
+// B14b: a POST to a location with upload_store. Saves the form's files, or the raw body
+// under the URL's last name ("POST /uploads/notes.txt" -> notes.txt), in upload_store.
+// Every name is checked before anything is written, so a 4xx saves nothing (a 500, a
+// failed write, may leave some files behind). Two files with the same name: the last one
+// wins, like an existing file is replaced.
+// 201 if all were saved; 400 if there's nothing to save or no name; else checkUpload's status,
+// or 500 if a write fails.
+static Response uploadResponse(const Request& req, const LocationConfig& loc, const ServerConfig& server)
+{
+	std::string type;
+	if (req.headers.count("content-type") == 1)
+		type = req.headers.at("content-type");
+	int status = 0;
+	if (isMultipart(type))
+	{
+		std::vector<UploadedFile> files;
+		if (!parseMultipart(type, req.body, files) || files.empty())
+			return errorResponse(400, server);   // a broken form, or no file chosen
+		std::vector<std::string> paths(files.size());   // paths[i]: where files[i] goes
+		for (std::size_t i = 0; status == 0 && i < files.size(); i++)
+			status = checkUpload(loc.upload_store, files[i].filename, loc, paths[i]);
+		for (std::size_t i = 0; status == 0 && i < files.size(); i++)
+		{
+			if (!writeFile(paths[i], files[i].content))
+				status = 500;
+		}
+	}
+	else
+	{
+		// The name is what the URL has after the location's prefix, without folders:
+		// "/uploads/notes.txt" -> "notes.txt". Nothing there ("/uploads", "/uploads/")
+		// gives an empty name, so checkUpload answers 400.
+		std::string rest;
+		if (req.path.size() > loc.path.size())
+			rest = req.path.substr(loc.path.size());
+		std::string path;
+		status = checkUpload(loc.upload_store, rest, loc, path);
+		if (status == 0 && !writeFile(path, req.body))
+			status = 500;
+	}
+	if (status != 0)
+		return errorResponse(status, server);
+	return errorResponse(201, server);   // the default page says "201 Created", like a 301's body
+}
+
+// B14b: true if a POST must run a script instead of uploading: file is a script this
+// location runs (it exists and its extension has a cgi program), or it's a folder asked
+// for with its final '/' whose index file is one, like the folder part below. That's how
+// a POST worked before uploads, and the evaluation tests the CGI with POST.
+static bool isScript(const std::string& file, const std::string& path, const LocationConfig& loc,
+	const ServerConfig& server)
+{
+	std::string script = file;
+	if (checkFile(file) == FileCheck::Folder && path.back() == '/')
+		script = indexFileOf(file, indexNameOf(loc, server));
+	if (checkFile(script) != FileCheck::Ok)
+		return false;
+	return loc.cgi.count("." + extensionOf(script)) > 0;
+}
+
 Response handleRequest(const Request& req, const ServerConfig& server)
 {
 	// B13: a body we can't accept is refused before anything else, like NGINX.
@@ -315,6 +477,11 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	// B12: DELETE removes what file points to instead of sending it.
 	if (req.method == Method::Delete)
 		return deleteResponse(file, req.path, server);
+
+	// B14b: a POST to a location with upload_store saves what it carries instead,
+	// unless it asks for a script this location runs: that one goes to the CGI below (B16).
+	if (req.method == Method::Post && !loc->upload_store.empty() && !isScript(file, req.path, *loc, server))
+		return uploadResponse(req, *loc, server);
 
 	FileCheck kind = checkFile(file);
 	// Nothing there, or not a regular file (a FIFO, a device...): 404, like NGINX.

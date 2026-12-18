@@ -90,7 +90,9 @@ def send(*pieces, port, pause=0.2):
         for number, piece in enumerate(pieces):
             if number > 0:
                 time.sleep(pause)
-            connection.sendall(piece.encode())
+            if isinstance(piece, str):
+                piece = piece.encode()    # text is sent as bytes; bytes go as they are
+            connection.sendall(piece)
         return read_response(connection)
 
 
