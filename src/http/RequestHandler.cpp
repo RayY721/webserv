@@ -177,6 +177,7 @@ static Response fileResponse(const std::string& file)
 // unless it asks for a script that exists (isScript): that one still goes to the CGI.
 // B18: a POST to a regular file (or to a folder's index file that isn't a script) gets 405
 // in fileOrCgi, like NGINX.
+// A POST to a folder listing (autoindex, no index file) gets 403, like NGINX.
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -519,7 +520,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (indexKind == FileCheck::Special)
 		return errorResponse(404, server);
 	// No index, and the location lists its folders: the listing, like NGINX.
-	if (indexKind == FileCheck::NotFound && loc->autoindex)
+	if (indexKind == FileCheck::NotFound && loc->autoindex && req.method == Method::Get)
 	{
 		std::vector<std::string> names;
 		if (!listFolder(file, names))
