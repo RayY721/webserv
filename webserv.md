@@ -1,6 +1,6 @@
 # Webserv — Project Brief
 
-**Source:** *Webserv*, version 24.0 (15-page project subject).  
+**Source:** *Webserv*, version 24.1 (15-page project subject).  
 **Goal:** Implement an HTTP server in C++17 that can be tested with a standard web browser.
 
 ## Project at a glance
@@ -67,7 +67,7 @@ Provide configuration files and default files that demonstrate every required fe
 
 All functionality must be implemented in C++17. The subject lists these external functions and related facilities as authorized:
 
-`execve`, `pipe`, `strerror`, `gai_strerror`, `errno`, `dup`, `dup2`, `fork`, `socketpair`, `htons`, `htonl`, `ntohs`, `ntohl`, `select`, `poll`, `epoll` (`epoll_create`, `epoll_ctl`, `epoll_wait`), `kqueue` (`kqueue`, `kevent`), `socket`, `accept`, `listen`, `send`, `recv`, `chdir`, `bind`, `connect`, `getaddrinfo`, `freeaddrinfo`, `setsockopt`, `getsockname`, `getprotobyname`, `fcntl`, `close`, `read`, `write`, `waitpid`, `kill`, `signal`, `access`, `stat`, `open`, `opendir`, `readdir`, `closedir`.
+`execve`, `pipe`, `strerror`, `gai_strerror`, `errno`, `dup`, `dup2`, `fork`, `socketpair`, `htons`, `htonl`, `ntohs`, `ntohl`, `select`, `poll`, `epoll` (`epoll_create`, `epoll_ctl`, `epoll_wait`), `kqueue` (`kqueue`, `kevent`), `socket`, `accept`, `listen`, `send`, `recv`, `shutdown`, `chdir`, `bind`, `connect`, `getaddrinfo`, `freeaddrinfo`, `setsockopt`, `getsockname`, `getprotobyname`, `fcntl`, `close`, `read`, `write`, `waitpid`, `kill`, `signal`, `access`, `stat`, `open`, `opendir`, `readdir`, `closedir`.
 
 The separate restrictions on `execve`, `fork`, and macOS `fcntl()` still apply.
 

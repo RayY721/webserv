@@ -5,12 +5,14 @@
 - a Transfer-Encoding other than chunked gets 501, chunked together with
   Content-Length gets 400 (request smuggling);
 - Transfer-Encoding in an HTTP/1.0 request gets 400 (it doesn't exist in 1.0);
-- no length at all means no body (RFC 9112): no 411."""
+- no length at all means no body (RFC 9112): no 411;
+- a client still sending its body when the 413 goes out can read it (lingering close)."""
 
+import socket
 import tempfile
 from pathlib import Path
 
-from helpers import send, webserv
+from helpers import HOST, TIMEOUT, read_response, send, webserv
 
 PORT = 8100
 LIMIT = 100
@@ -142,3 +144,36 @@ def test_501_comes_before_404_and_return():
         with webserv(str(config), port=PORT):
             assert request("POST", "/nada", extra=gzip).status == 501    # else 404
             assert request("POST", "/old", extra=gzip).status == 501     # else 301
+
+
+# Lingering close: closing a socket with unread bytes makes the kernel send a reset, and the client can
+# lose the response. BIG_BODY is far more than the socket buffers hold, so sendall() only finishes if
+# webserv keeps reading after its answer.
+BIG_BODY = b"x" * (8 * 1024 * 1024)
+
+
+def upload_then_read(head, body):
+    """Sends the whole body before reading the answer, and checks that the connection ends without a reset."""
+    with socket.create_connection((HOST, PORT), timeout=TIMEOUT) as connection:
+        connection.sendall(head.encode())
+        connection.sendall(body)
+        response = read_response(connection)
+        assert connection.recv(4096) == b""
+        return response
+
+
+def test_413_is_readable_after_a_big_upload():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        head = f"POST /up/a.txt HTTP/1.1\r\nHost: localhost\r\nContent-Length: {len(BIG_BODY)}\r\n\r\n"
+        with webserv(str(config), port=PORT):
+            assert upload_then_read(head, BIG_BODY).status == 413
+
+
+def test_413_is_readable_after_a_big_chunked_upload():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        head = "POST /up/a.txt HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+        body = f"{len(BIG_BODY):x}\r\n".encode() + BIG_BODY + b"\r\n0\r\n\r\n"
+        with webserv(str(config), port=PORT):
+            assert upload_then_read(head, body).status == 413

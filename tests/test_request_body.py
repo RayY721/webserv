@@ -119,7 +119,7 @@ def test_no_body():
 
 
 def test_bytes_after_the_body_stay_in_the_buffer():
-    """On keep-alive, they are the start of the next request."""
+    """They are not part of the body. webserv closes after each response, so it never uses them."""
     after = b"GET / HTTP/1.1\r\n"
     assert both(CHUNKED + b"4\r\nWiki\r\n0\r\n\r\n" + after) == body(4, "Wiki", left=len(after))
     assert both(HEAD + b"Content-Length: 4\r\n\r\nWiki" + after) == body(4, "Wiki", left=len(after))
