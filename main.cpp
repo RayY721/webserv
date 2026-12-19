@@ -7,9 +7,29 @@
 #include <vector>
 #include <map>
 #include "EventLoop.hpp"
+#include <fcntl.h>
+#include <unistd.h>
+
+// If webserv starts with fd 0, 1 or 2 closed, a listener or client could get that
+// number, and std::cerr or a CGI script's errors would be sent to a visitor.
+// open() returns the lowest free fd, so one above 2 means 0, 1 and 2 are all taken.
+static bool reserveStandardFds()
+{
+	int fd = open("/dev/null", O_RDWR);
+	while (fd != -1 && fd <= STDERR_FILENO)
+		fd = open("/dev/null", O_RDWR);
+	if (fd == -1)
+		return false;
+	close(fd);
+	return true;
+}
 
 int main(int argc, char **argv)
 {
+	// No error message: stderr may be the fd that is missing.
+	if (!reserveStandardFds())
+		return 1;
+
 	if (argc > 2)
 	{
 		std::cerr << "Usage: ./webserv [configuration file]" << std::endl;
