@@ -17,13 +17,14 @@ from helpers import HOST, TIMEOUT, read_response, send, webserv
 PORT = 8100
 LIMIT = 100
 
-# / only allows GET, /up allows POST, /old redirects. PORT, ROOT and LIMIT are replaced when the test writes the file.
+# / only allows GET, /up allows POST, /save saves uploads, /old redirects. PORT, ROOT and LIMIT are replaced when the test writes the file.
 LIMIT_CONFIG = """server {
     listen 127.0.0.1:PORT;
     root ROOT;
     client_max_body_size LIMIT;
     location / { methods GET; }
     location /up { methods GET POST; }
+    location /save { methods POST; upload_store ROOT/save; }
     location /old { return 301 /new; }
 }
 """
@@ -42,6 +43,7 @@ def setup(root):
     (root / "index.html").write_text("index")
     (root / "up").mkdir()
     (root / "up" / "a.txt").write_text("a")
+    (root / "save").mkdir()
     return config
 
 
@@ -113,8 +115,10 @@ def test_evaluation_curl_under_the_limit():
         body = "BODY IS HERE"
         extra = f"Content-Type: plain/text\r\nContent-Length: {len(body)}\r\n"
         with webserv(str(config), port=PORT):
-            # Any success code: today 200, with uploads (B14) it may be another one.
-            assert request("POST", "/up/a.txt", extra=extra, body=body).status < 400
+            # Under the limit, the body is accepted: saved as an upload (B14b), 201 Created.
+            # A POST to a regular file like /up/a.txt gets 405 since B18, like NGINX.
+            assert request("POST", "/save/body.txt", extra=extra, body=body).status == 201
+            assert (Path(tmp) / "save" / "body.txt").read_text() == body
 
 
 def test_transfer_encoding_in_http10_gets_400():
