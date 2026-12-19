@@ -56,14 +56,15 @@ server {
         index youpi.bad_extension;
         cgi .bla /tmp/eval42/cgi_tester;
     }
-    # No index file here: we send 403 like NGINX, the tester wants 404.
+    # Workaround 1: a root that does not exist, so this gives 404.
     location /directory/Yeah {
         root /tmp/eval42/none;
     }
+    # The location above hides the whole folder, but the tester wants this file.
     location /directory/Yeah/not_happy.bad_extension {
         root /tmp/eval42/YoupiBanane/Yeah/not_happy.bad_extension;
     }
-    # The root is a script, so the CGI answers every POST.
+    # Workaround 3: the root is a script, so the CGI answers every POST.
     location /post_body {
         methods POST;
         client_max_body_size 100;
@@ -75,7 +76,16 @@ EOF
 cd -
 ```
 
-`youpla.bla` is not in the tester's instructions, but it sends a POST there and wants 200.
+The tester prints its own instructions, but following them exactly is not enough.
+The block above adds three things:
+
+1. **404 for `/directory/Yeah`.** The instructions don't say which answer they expect.
+   The folder has no index file and its listing is off, so we would send 403, like
+   NGINX. The tester wants 404: two extra locations in the config give it that.
+2. **The file `youpla.bla`.** The instructions don't mention it, but the tester sends
+   it a POST and wants 200.
+3. **An answer for `/post_body`.** The instructions only say it "must answer anything to
+   POST request". We let the CGI answer.
 
 **2. Run**, from the root of the repo, in two terminals:
 
