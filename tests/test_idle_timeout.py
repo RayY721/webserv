@@ -55,5 +55,6 @@ def test_lingering_client_is_closed_even_if_it_keeps_sending():
                     time.sleep(0.1)
                 except OSError:
                     closed = True
+            elapsed = time.monotonic() - start
             assert closed
-            assert time.monotonic() - start > 4
+            assert 4 < elapsed < 7

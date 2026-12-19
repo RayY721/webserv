@@ -33,20 +33,3 @@ bool Client::isIdleLongerThan(std::chrono::seconds limit) const
 {
 	return ((Clock::now() - lastActivity) > limit);
 }
-
-void Client::resetForNextRequest()
-{
-	state = ClientState::ReadingHead;
-	writeBuffer.clear();
-	bytesSent = 0;
-	request = Request();
-	response = Response();
-	bodyReader = BodyReader();
-	cgi.reset();
-	if (fileFd != -1)
-		close(fileFd);
-	fileFd = -1;
-	fileBytesLeft = 0;
-	closeAfterWrite = false;
-	lingerAfterWrite = false;
-}

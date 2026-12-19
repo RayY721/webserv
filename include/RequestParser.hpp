@@ -76,7 +76,7 @@ void startBody(const Request& req, BodyReader& reader, std::size_t maxBodySize);
 // size lines, the line end after each chunk or the trailers. Like the head, a
 // line may end in "\r\n" or a bare "\n", and spaces or tabs may follow the size.
 // Every byte it uses is removed from buffer; bytes after the end of the body
-// (the next request on a keep-alive connection) stay in buffer.
+// stay in buffer and are never used: we close after each response.
 // Done: req.body is complete and reader.state is Done.
 // NeedMore: keeps what it has read so far (in req.body and reader); a piece it
 //   cannot use yet, such as half a size line, stays in buffer. Call it again
