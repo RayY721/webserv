@@ -209,8 +209,9 @@ written. They describe intended behavior, not tested implementation.
   startup error (`webserv: cannot read config file '<path>'`, exit 1).
 - **Decided:** Demo files and directories (sample sites, error page, upload
   directory, CGI script) are later work and do not block this format. Kunlei
-  owns them. `cgi-bin/test.py` (added by #73) is the CGI test script and a
-  future demo; it runs through HTTP only once CGI is routed.
+  owns them. `cgi-bin/test.py` (added by #73) is the CGI test script; the
+  demo scripts for the evaluation (one per check, #118) sit next to it and
+  are listed in `conf/eval/README.md`.
 
 ### C2 — runtime structures (decided in #26 review)
 

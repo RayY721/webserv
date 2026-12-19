@@ -132,25 +132,67 @@ def test_uploads_list_download_and_delete():
         target.unlink(missing_ok=True)
 
 
-def test_cgi_get():
+def test_cgi_hello_get():
     with webserv("conf/eval/cgi.conf", port=PORT):
-        response = get("/cgi-bin/test.py")
+        response = get("/cgi-bin/hello.py")
         assert response.status == 200
-        assert b"method: GET" in response.body
+        assert b"Method: GET" in response.body
 
 
-def test_cgi_post_echoes_the_body():
+def test_cgi_query_arguments():
     with webserv("conf/eval/cgi.conf", port=PORT):
-        response = request("POST", "/cgi-bin/test.py", body="hello")
+        response = get("/cgi-bin/query.py?name=lucho")
         assert response.status == 200
-        assert b"method: POST" in response.body
-        assert response.body.endswith(b"hello")
+        assert response.body == b"Hello, lucho\n"
 
 
-def test_cgi_chunked_post_is_decoded():
+def test_cgi_env_shows_variables_and_headers():
     with webserv("conf/eval/cgi.conf", port=PORT):
-        response = send("POST /cgi-bin/test.py HTTP/1.1\r\nHost: localhost\r\n"
+        response = send("GET /cgi-bin/env.py HTTP/1.1\r\nHost: localhost\r\nX-Demo: yes\r\n\r\n",
+                        port=PORT)
+        assert response.status == 200
+        lines = response.body.split(b"\n")
+        assert b"REQUEST_METHOD=GET" in lines
+        assert b"QUERY_STRING=" in lines
+        assert b"HTTP_X_DEMO=yes" in lines
+
+
+def test_cgi_echo_post():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        response = request("POST", "/cgi-bin/echo.py", body="hello")
+        assert response.status == 200
+        assert response.body == b"method: POST\nlength: 5\nbody: hello"
+
+
+def test_cgi_echo_chunked_post_is_decoded():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        response = send("POST /cgi-bin/echo.py HTTP/1.1\r\nHost: localhost\r\n"
                         "Transfer-Encoding: chunked\r\n\r\n"
                         "3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n", port=PORT)
         assert response.status == 200
-        assert response.body.endswith(b"hello")
+        assert response.body == b"method: POST\nlength: 5\nbody: hello"
+
+
+def test_cgi_relative_path():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        response = get("/cgi-bin/relative.py")
+        assert response.status == 200
+        assert response.body == (ROOT / "cgi-bin/relative.txt").read_bytes()
+
+
+def test_cgi_status_header():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        assert get("/cgi-bin/status.py").status == 201
+
+
+def test_cgi_error_gets_502_and_server_keeps_running():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        assert get("/cgi-bin/error.py").status == 502
+        assert get("/cgi-bin/hello.py").status == 200
+
+
+def test_cgi_page_is_served():
+    with webserv("conf/eval/cgi.conf", port=PORT):
+        response = get("/cgi.html")
+        assert response.status == 200
+        assert b'action="/cgi-bin/echo.py"' in response.body
