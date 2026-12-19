@@ -22,6 +22,7 @@ def test_ports_serve_different_sites():
     with webserv("conf/eval/ports.conf", port=PORT):
         assert get("/", 8080).body == SITE_A
         assert get("/", 8081).body == SITE_B
+        assert get("/", 8090).body == SITE_B
         for port in (8082, 8083):
             response = get("/", port)
             assert response.status == 200
@@ -187,7 +188,9 @@ def test_cgi_status_header():
 
 def test_cgi_error_gets_502_and_server_keeps_running():
     with webserv("conf/eval/cgi.conf", port=PORT):
-        assert get("/cgi-bin/error.py").status == 502
+        response = get("/cgi-bin/error.py")
+        assert response.status == 502
+        assert b"Traceback" not in response.body
         assert get("/cgi-bin/hello.py").status == 200
 
 

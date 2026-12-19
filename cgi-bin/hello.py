@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# CGI with GET: a tiny HTML page. No Content-Length, so EOF marks the end of the body.
+# CGI with GET: a tiny HTML page. The script sends no Content-Length; the server reads to EOF and adds one.
 
 import os
 
