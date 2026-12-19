@@ -26,9 +26,11 @@ static bool reserveStandardFds()
 
 int main(int argc, char **argv)
 {
-	// No error message: stderr may be the fd that is missing.
 	if (!reserveStandardFds())
+	{
+		std::cerr << "webserv: cannot open /dev/null" << std::endl;
 		return 1;
+	}
 
 	if (argc > 2)
 	{

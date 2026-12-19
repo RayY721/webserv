@@ -159,4 +159,8 @@ def test_script_errors_do_not_reach_visitors_when_started_without_stdio():
             for visitor in visitors:
                 visitor.close()
             server.terminate()
-            server.wait()
+            try:
+                server.wait(timeout=TIMEOUT)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()

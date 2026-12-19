@@ -18,8 +18,8 @@
 // Preconditions:
 // - interpreter is an absolute path: a relative one would be looked up from
 //   the script's folder. The config parser rejects relative ones.
-// - The fd invariant of FdLimits.hpp holds: every open fd is below MAX_FDS,
-//   and fds 0, 1 and 2 are open.
+// - The fd invariant of FdLimits.hpp holds: every fd the server opened is
+//   below MAX_FDS, and fds 0, 1 and 2 are open.
 // - cgi has no child and no fds yet (pid, input_fd and output_fd are -1).
 // - envp is a null-terminated array; an empty environment is
 //   char *envp[] = {nullptr};
