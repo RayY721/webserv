@@ -136,8 +136,9 @@ written. They describe intended behavior, not tested implementation.
   scripts could run there.
 - A request runs as CGI when its script extension matches `cgi` in the
   selected location and its method is GET or POST and permitted by `methods`.
-   Other files are served normally to GET; a POST to them gets 405, like NGINX
-  (B18). DELETE does not run CGI. The CGI working
+  Other files are served normally to GET; a POST to them gets 405, like NGINX
+  (B18). DELETE does not run CGI. The CGI working directory is the script's
+  own directory.
 - **Decided (C8):** the CGI child `chdir`s into the script's folder and gets
   the script's basename as its argument. Its environment (`include/CgiEnv.hpp`)
   has `GATEWAY_INTERFACE`, `SERVER_PROTOCOL`, `SERVER_PORT`,
