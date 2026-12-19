@@ -30,6 +30,8 @@
 // script (A9) and answers with its output.
 // Otherwise, sends the file the path points to, with its Content-Type (404 or 403 if it
 // can't; part A sends a 500 if it then can't open it).
+// A POST to such a file (or to a folder's index file that isn't a script) gets 405
+// instead, like NGINX: nothing could use its body.
 // A folder sends its index file, or its listing if it has none and autoindex
 // is on (else 403), or a 301 to the same path with a final '/' if it was asked
 // for without it.

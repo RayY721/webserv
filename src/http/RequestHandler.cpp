@@ -175,6 +175,8 @@ static Response fileResponse(const std::string& file)
 // goes to cgiResponse instead of being sent (fileOrCgi).
 // B14b: a POST to a location with upload_store goes to uploadResponse right after DELETE,
 // unless it asks for a script that exists (isScript): that one still goes to the CGI.
+// B18: a POST to a regular file (or to a folder's index file that isn't a script) gets 405
+// in fileOrCgi, like NGINX.
 
 // Method::Get -> "GET". methods only holds Get, Post and Delete (LocationConfig.hpp).
 static std::string methodName(Method method)
@@ -277,11 +279,14 @@ static Response cgiResponse(const std::string& file, const std::string& interpre
 // B16: a file checkFile said Ok for: run as CGI if its extension has a cgi program in
 // this location, else sent as a file. Used for the file asked for and for a folder's index.
 // Only GET and POST get here: 405 and DELETE are answered before.
-static Response fileOrCgi(const std::string& file, const LocationConfig& loc, const ServerConfig& server)
+static Response fileOrCgi(const std::string& file, Method method, const LocationConfig& loc, const ServerConfig& server)
 {
 	std::string extension = "." + extensionOf(file);
 	if (loc.cgi.count(extension) > 0)
 		return cgiResponse(file, loc.cgi.at(extension), server);
+	// B18: a POST to a regular file gets 405, like NGINX: nothing here could use its body.
+	if (method == Method::Post)
+		return errorResponse(405, server);
 	return fileResponse(file);
 }
 
@@ -490,7 +495,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	if (kind == FileCheck::Forbidden)
 		return errorResponse(403, server);
 	if (kind == FileCheck::Ok)
-		return fileOrCgi(file, *loc, server);
+		return fileOrCgi(file, req.method, *loc, server);
 
 	// A folder asked for without the final '/': 301 to the same path with it, like NGINX.
 	if (req.path.back() != '/')
@@ -506,7 +511,7 @@ Response handleRequest(const Request& req, const ServerConfig& server)
 	std::string index = indexFileOf(file, indexName);
 	FileCheck indexKind = checkFile(index);
 	if (indexKind == FileCheck::Ok)
-		return fileOrCgi(index, *loc, server);
+		return fileOrCgi(index, req.method, *loc, server);
 	// The index is a folder: 301 to it ("/docs/" -> "/docs/index.html/").
 	if (indexKind == FileCheck::Folder)
 		return redirectWithSlash(req.path + indexName, req.query, server);
