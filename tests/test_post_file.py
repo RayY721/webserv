@@ -1,5 +1,6 @@
 """Checks on a POST to a regular file (B18), like NGINX:
 - a POST to a regular file, or to a folder whose index file is a regular file, gets 405;
+- a POST to a folder listing (autoindex on, no index file) gets 403, like NGINX;
 - a missing file still gets 404, and a folder without '/' still gets 301 (NGINX looks at the file first);
 - a GET to the same file still gets 200, and the file is not changed."""
 
@@ -16,6 +17,7 @@ POST_CONFIG = """server {
     root ROOT;
     index index.html;
     location / { methods GET POST; }
+    location /list { methods GET POST; autoindex on; }
 }
 """
 
@@ -33,6 +35,8 @@ def setup(root):
     (root / "a.txt").write_text("a")
     (root / "folder").mkdir()
     (root / "folder" / "index.html").write_text("index")
+    (root / "list").mkdir()
+    (root / "list" / "a.txt").write_text("a")
     return config
 
 
@@ -77,3 +81,14 @@ def test_get_to_the_same_file_still_works():
             response = request("GET", "/a.txt")
             assert response.status == 200
             assert response.body == b"a"
+
+
+def test_post_to_a_folder_listing_gets_403():
+    # Only a GET gets the listing; a POST ends on the 403 for a folder without index, like NGINX.
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            assert request("POST", "/list/", body="hola").status == 403
+            response = request("GET", "/list/")
+            assert response.status == 200
+            assert b"a.txt" in response.body
