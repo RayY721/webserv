@@ -2,6 +2,7 @@
 - a Content-Length over client_max_body_size gets 413 before anything else
   (before 404, 405 and return), decided from the header alone;
 - exactly the limit is accepted;
+- a location's own client_max_body_size replaces the server's, smaller or bigger;
 - a Transfer-Encoding other than chunked gets 501, chunked together with
   Content-Length gets 400 (request smuggling);
 - Transfer-Encoding in an HTTP/1.0 request gets 400 (it doesn't exist in 1.0);
@@ -17,7 +18,8 @@ from helpers import HOST, TIMEOUT, read_response, send, webserv
 PORT = 8100
 LIMIT = 100
 
-# / only allows GET, /up allows POST, /save saves uploads, /old redirects. PORT, ROOT and LIMIT are replaced when the test writes the file.
+# / only allows GET, /up allows POST, /save saves uploads, /old redirects,
+# /small and /big save uploads with their own limit. PORT, ROOT and LIMIT are replaced when the test writes the file.
 LIMIT_CONFIG = """server {
     listen 127.0.0.1:PORT;
     root ROOT;
@@ -26,6 +28,8 @@ LIMIT_CONFIG = """server {
     location /up { methods GET POST; }
     location /save { methods POST; upload_store ROOT/save; }
     location /old { return 301 /new; }
+    location /small { methods POST; upload_store ROOT/save; client_max_body_size 10; }
+    location /big { methods POST; upload_store ROOT/save; client_max_body_size 1k; }
 }
 """
 
@@ -73,6 +77,23 @@ def test_limit_itself_is_accepted():
         with webserv(str(config), port=PORT):
             response = request("GET", "/up/a.txt", extra=f"Content-Length: {LIMIT}\r\n", body="x" * LIMIT)
             assert response.status == 200
+
+
+def chunked(size):
+    return f"{size:x}\r\n{'x' * size}\r\n0\r\n\r\n"
+
+
+def test_location_limit_replaces_the_servers():
+    with tempfile.TemporaryDirectory() as tmp:
+        config = setup(Path(tmp))
+        with webserv(str(config), port=PORT):
+            for path, limit in (("/small/a", 10), ("/big/a", 1024), ("/save/a", LIMIT)):
+                for size, status in ((limit, 201), (limit + 1, 413)):
+                    length = f"Content-Length: {size}\r\n"
+                    assert request("POST", path, extra=length, body="x" * size).status == status, (path, size)
+                    # A chunked body has no length in the headers: checked while reading it.
+                    response = request("POST", path, extra="Transfer-Encoding: chunked\r\n", body=chunked(size))
+                    assert response.status == status, (path, size, "chunked")
 
 
 def test_other_transfer_encoding_gets_501():

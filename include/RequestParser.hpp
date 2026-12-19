@@ -61,7 +61,7 @@ struct BodyReader
 // parseRequestHead returns Done and bodyHeadersStatus (RequestHandler.hpp)
 // returns 0, with a fresh reader (state Done). It cannot fail: the headers
 // it would refuse are already refused there.
-// Always stores maxBodySize (the server's client_max_body_size) in reader.maxSize.
+// Always stores maxBodySize (maxBodySizeFor, Router.hpp) in reader.maxSize.
 // Then, from the headers:
 //   1. no Content-Length or Transfer-Encoding, or Content-Length: 0
 //      → no body: state stays Done;

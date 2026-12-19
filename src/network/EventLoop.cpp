@@ -14,6 +14,7 @@
 #include "RequestParser.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseWriter.hpp"
+#include "Router.hpp"
 #include "FdLimits.hpp"
 #include <filesystem>
 #include <cstddef>
@@ -404,7 +405,7 @@ void runEventLoop(const std::map<int, ListenerInfo> &listeners)
 							}
 							else
 							{
-								startBody(client.request, client.bodyReader, client.server->client_max_body_size);
+								startBody(client.request, client.bodyReader, maxBodySizeFor(client.request.path, *client.server));
 								client.state = ClientState::ReadingBody;
 							}
 						}

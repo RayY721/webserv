@@ -1,6 +1,7 @@
 #ifndef LOCATION_CONFIG_HPP
 #define LOCATION_CONFIG_HPP
 
+#include <cstddef>
 #include <map>
 #include <set>
 #include <string>
@@ -8,7 +9,7 @@
 #include "Method.hpp"
 
 // One URL-prefix route. Defaults follow the decided C1 contract (docs/config.md).
-// Empty root/index means the location uses the server's value.
+// Empty root/index and a client_max_body_size of 0 mean the location uses the server's value.
 //
 // Parser obligations:
 // - path must start with '/'. Two locations with the same normalized path in
@@ -38,9 +39,11 @@ public:
 	std::string return_target;         // Empty when no redirect is configured.
 	std::string upload_store;          // Empty means uploads are disabled.
 	std::map<std::string, std::string> cgi; // Extension -> executable path.
+	std::size_t client_max_body_size;  // 0 means the server's. The parser rejects a 0 in the file.
 
 	LocationConfig()
-		: path("/"), methods{Method::Get}, autoindex(false), return_status(0) {}
+		: path("/"), methods{Method::Get}, autoindex(false), return_status(0),
+		  client_max_body_size(0) {}
 };
 
 #endif
