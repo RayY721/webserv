@@ -6,7 +6,7 @@ repo: the paths in these files are relative to the folder webserv is started fro
 
 | Check | Start | Try | Expected |
 | --- | --- | --- | --- |
-| Several ports, different sites | `./webserv conf/eval/ports.conf` | `curl localhost:8080`<br>`curl localhost:8081`<br>`curl localhost:8082` and `:8083` | Site A<br>Site B<br>the same listing of `www/` (one server, two ports) |
+| Several ports, different sites | `./webserv conf/eval/ports.conf` | `curl localhost:8080`<br>`curl localhost:8081`<br>`curl localhost:8082` and `:8083`<br>`curl localhost:8090` and `curl $(ipconfig getifaddr en0):8090`<br>`curl $(ipconfig getifaddr en0):8080` | Site A<br>Site B<br>the same listing of `www/` (one server, two ports)<br>Site B on both: 8090 listens on every interface (`0.0.0.0`)<br>connection refused: 8080 listens only on `127.0.0.1` |
 | Same port twice | `./webserv conf/eval/duplicate_port.conf` | | `line 11: 127.0.0.1:8080 conflicts with 127.0.0.1:8080 on line 6`, exit 1 |
 | Two servers at once, common port | `./webserv conf/eval/ports.conf` in two terminals | | the second one prints a bind error for 8080 and exits 1: a port can belong to only one process |
 | Custom error page | `./webserv conf/eval/error_page.conf` | `curl -i localhost:8080/missing`<br>`curl -i localhost:8081/missing` | 404 with `www/errors/404.html`<br>404 with the built-in page |
@@ -16,7 +16,15 @@ repo: the paths in these files are relative to the folder webserv is started fro
 | Allowed methods | `./webserv conf/eval/methods.conf` | `echo hi > www/uploads/a.txt`<br>`curl -i -X DELETE localhost:8080/readonly/a.txt`<br>`curl -i -X DELETE localhost:8080/uploads/a.txt` | <br>405 with `Allow: GET`, file still there<br>204, file gone |
 | Unknown method | `./webserv conf/eval/methods.conf` | `curl -i -X FOO localhost:8080/`<br>`curl -i localhost:8080/` | 405<br>200: the server is still running |
 | Uploads (limit 10 MB) | `./webserv conf/eval/uploads.conf` | `curl -i -F "file=@www/site-a/image.png" localhost:8080/uploads/`<br>`curl localhost:8080/uploads/`<br>`curl -s localhost:8080/uploads/image.png \| cmp - www/site-a/image.png`<br>`curl -i -X DELETE localhost:8080/uploads/image.png` | 201<br>listing with `image.png`<br>no output: the same bytes came back<br>204 |
-| CGI | `./webserv conf/eval/cgi.conf` | `curl localhost:8080/cgi-bin/test.py`<br>`curl --data "hello" localhost:8080/cgi-bin/test.py`<br>`curl -H "Transfer-Encoding: chunked" --data "hello" localhost:8080/cgi-bin/test.py`<br>`curl "localhost:8080/cgi-bin/test.py?env"` | `method: GET`<br>`method: POST`, body echoed<br>same, the chunks decoded<br>the CGI environment |
+| CGI with GET, script without Content-Length | `./webserv conf/eval/cgi.conf` | `curl -i localhost:8080/cgi-bin/hello.py` | 200, a small HTML page with `Method: GET`; the script sends no Content-Length; the server reads to EOF and adds one |
+| CGI with arguments | `./webserv conf/eval/cgi.conf` | `curl "localhost:8080/cgi-bin/query.py?name=lucho"` | `Hello, lucho` |
+| CGI environment | `./webserv conf/eval/cgi.conf` | `curl -H "X-Demo: yes" localhost:8080/cgi-bin/env.py` | the CGI variables and the headers, one per line, with `HTTP_X_DEMO=yes` |
+| CGI with POST, also chunked | `./webserv conf/eval/cgi.conf` | `curl --data "hello" localhost:8080/cgi-bin/echo.py`<br>`curl -H "Transfer-Encoding: chunked" --data "hello" localhost:8080/cgi-bin/echo.py` | `method: POST`, `length: 5`, `body: hello`<br>the same: the server un-chunked the body |
+| CGI runs in its folder | `./webserv conf/eval/cgi.conf` | `curl localhost:8080/cgi-bin/relative.py` | `read from the script folder` (`cgi-bin/relative.txt`, opened with a relative path) |
+| CGI chooses the status | `./webserv conf/eval/cgi.conf` | `curl -i localhost:8080/cgi-bin/status.py` | `201 Created` |
+| CGI with an error | `./webserv conf/eval/cgi.conf` | `curl -i localhost:8080/cgi-bin/error.py` | 502 with our error page; the traceback stays in the server's terminal |
+| CGI with an infinite loop | `./webserv conf/eval/cgi.conf` | `curl -i localhost:8080/cgi-bin/loop.py`<br>meanwhile, in a second terminal: `curl localhost:8080/` | 504 after about 30 s<br>Site A at once: the server keeps answering |
+| CGI in a browser | `./webserv conf/eval/cgi.conf` | open http://127.0.0.1:8080/cgi.html | a link to each script above and a form that POSTs to `echo.py`; its answer is URL-encoded, e.g. `message=hello+world`: echo.py sends the body back exactly as the browser sent it |
 
 The browser check uses `conf/default.conf` (`./webserv`, then open http://127.0.0.1:8080).
 The stress test with siege is in `tests/README.md`, section 9.

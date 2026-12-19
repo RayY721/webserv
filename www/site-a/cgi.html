@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>CGI demo</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header>
+		<h1>CGI demo</h1>
+		<p>One Python script per check, all in cgi-bin/.</p>
+	</header>
+	<main>
+		<h2>GET</h2>
+		<ul>
+			<li><a href="/cgi-bin/hello.py">hello.py</a>: a small page with the method; the script sends no Content-Length, the server reads to EOF and adds one</li>
+			<li><a href="/cgi-bin/query.py?name=lucho">query.py?name=lucho</a>: "Hello, lucho" from the query string</li>
+			<li><a href="/cgi-bin/env.py">env.py</a>: the CGI variables and the HTTP_* headers</li>
+			<li><a href="/cgi-bin/relative.py">relative.py</a>: relative.txt, opened with a relative path</li>
+			<li><a href="/cgi-bin/status.py">status.py</a>: 201 Created, chosen by the script</li>
+			<li><a href="/cgi-bin/error.py">error.py</a>: the script raises an exception, so 502</li>
+			<li><a href="/cgi-bin/loop.py">loop.py</a>: an infinite loop, 504 after about 30 s</li>
+		</ul>
+		<h2>POST</h2>
+		<form method="post" action="/cgi-bin/echo.py">
+			<p><textarea name="message" rows="4" cols="40">hello</textarea></p>
+			<p><button type="submit">Send to echo.py</button></p>
+		</form>
+		<p>The answer is URL-encoded ("hello world" comes back as message=hello+world): echo.py sends the body back exactly as the browser sent it.</p>
+		<p><a href="/">Back to Site A</a></p>
+	</main>
+</body>
+</html>
