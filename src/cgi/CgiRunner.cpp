@@ -21,8 +21,8 @@ static void closePipe(const int fds[2])
 {
 	if (dup2(stdinFd, STDIN_FILENO) == -1 || dup2(stdoutFd, STDOUT_FILENO) == -1)
 		std::exit(1);
-	// Every other fd is below MAX_FDS (FdLimits.hpp), so this closes all of
-	// them: both original pipe ends, listening sockets, clients, other CGIs.
+	// Every other fd the server opened is below MAX_FDS (FdLimits.hpp), so this
+	// closes all of them: both original pipe ends, listening sockets, clients, other CGIs.
 	for (int fd = 3; fd < MAX_FDS; ++fd)
 		close(fd);
 	// Only the child changes folder: the server keeps its own working directory.
