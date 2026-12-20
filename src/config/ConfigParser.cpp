@@ -115,6 +115,12 @@ static bool isLocationDirective(const std::string &name)
 		|| name == "upload_store" || name == "cgi";
 }
 
+// Allowed in both blocks; a location's value overrides the server's.
+static bool isSharedDirective(const std::string &name)
+{
+	return name == "root" || name == "index" || name == "client_max_body_size";
+}
+
 // Collects the words after a directive name, up to and including its ';'.
 static std::vector<std::string> readArgs(const std::vector<Token> &tokens,
 	std::size_t &pos, const Token &name)
@@ -230,6 +236,8 @@ static void applyLocationDirective(LocationConfig &location, std::set<std::strin
 		location.index = args[0];
 	else if (name.text == "upload_store")
 		location.upload_store = args[0];
+	else if (name.text == "client_max_body_size")
+		location.client_max_body_size = parseBodySize(args[0], name.line);
 	else if (args[0] == "on" || args[0] == "off")
 		location.autoindex = args[0] == "on";
 	else
@@ -271,9 +279,9 @@ static LocationConfig parseLocation(const std::vector<Token> &tokens, std::size_
 			throw ConfigError(name.line, "unexpected '" + name.text + "'");
 		if (name.text == "location")
 			throw ConfigError(name.line, "nested location is not allowed");
-		if (name.text != "root" && name.text != "index" && isServerDirective(name.text))
+		if (!isSharedDirective(name.text) && isServerDirective(name.text))
 			throw ConfigError(name.line, name.text + " is not allowed in a location block");
-		if (name.text != "root" && name.text != "index" && !isLocationDirective(name.text))
+		if (!isSharedDirective(name.text) && !isLocationDirective(name.text))
 			throw ConfigError(name.line, "unknown directive '" + name.text + "'");
 		applyLocationDirective(location, seen, name, readArgs(tokens, pos, name));
 	}

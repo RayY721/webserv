@@ -46,7 +46,7 @@ Response errorResponse(int status, const ServerConfig& server);
 // B13: what the headers say about the body, before reading it, like NGINX. 0 if it's fine, else:
 // - 400 (Bad Request): Transfer-Encoding in an HTTP/1.0 request, or together with Content-Length;
 // - 501 (Not Implemented): a Transfer-Encoding other than chunked;
-// - 413 (Content Too Large): a Content-Length over client_max_body_size.
+// - 413 (Content Too Large): a Content-Length over client_max_body_size (maxBodySizeFor, Router.hpp).
 // No length at all means no body (RFC 9112), so there's no 411. A chunked body over
 // the limit can only be seen while reading it (B15).
 // Part A can call it before reading the body (B15). handleRequest calls it too,

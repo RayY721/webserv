@@ -29,6 +29,75 @@ repo: the paths in these files are relative to the folder webserv is started fro
 The browser check uses `conf/default.conf` (`./webserv`, then open http://127.0.0.1:8080).
 The stress test with siege is in `tests/README.md`, section 9.
 
+## The 42 testers (`tester` and `cgi_tester`)
+
+Optional programs that come with the subject. `tester` sends the requests and
+stops at the first error; `cgi_tester` is the CGI program our server runs for `.bla`
+files. They only run on x86-64 Linux (`uname -m` shows `x86_64`).
+
+**1. Set up.** Put both programs in `/tmp/eval42` (not in the repo), then run:
+
+```bash
+cd /tmp/eval42 && chmod +x tester cgi_tester
+mkdir -p YoupiBanane/nop YoupiBanane/Yeah
+for f in youpi.bad_extension youpi.bla youpla.bla nop/youpi.bad_extension nop/other.pouic Yeah/not_happy.bad_extension; do echo "$f" > YoupiBanane/$f; done
+cat > tester.conf <<'EOF'
+server {
+    listen 127.0.0.1:8080;
+    root www/site-a;
+    client_max_body_size 100000000;
+
+    location / {
+        methods GET;
+    }
+    location /directory {
+        methods GET POST;
+        root /tmp/eval42/YoupiBanane;
+        index youpi.bad_extension;
+        cgi .bla /tmp/eval42/cgi_tester;
+    }
+    # Workaround 1: a root that does not exist, so this gives 404.
+    location /directory/Yeah {
+        root /tmp/eval42/none;
+    }
+    # The location above hides the whole folder, but the tester wants this file.
+    location /directory/Yeah/not_happy.bad_extension {
+        root /tmp/eval42/YoupiBanane/Yeah/not_happy.bad_extension;
+    }
+    # Workaround 3: the root is a script, so the CGI answers every POST.
+    location /post_body {
+        methods POST;
+        client_max_body_size 100;
+        root /tmp/eval42/YoupiBanane/youpi.bla;
+        cgi .bla /tmp/eval42/cgi_tester;
+    }
+}
+EOF
+cd -
+```
+
+The tester prints its own instructions, but following them exactly is not enough.
+The block above adds three things:
+
+1. **404 for `/directory/Yeah`.** The instructions don't say which answer they expect.
+   The folder has no index file and its listing is off, so we would send 403, like
+   NGINX. The tester wants 404: two extra locations in the config give it that.
+2. **The file `youpla.bla`.** The instructions don't mention it, but the tester sends
+   it a POST and wants 200.
+3. **An answer for `/post_body`.** The instructions only say it "must answer anything to
+   POST request". We let the CGI answer.
+
+**2. Run**, from the root of the repo, in two terminals:
+
+```bash
+./webserv /tmp/eval42/tester.conf
+/tmp/eval42/tester http://localhost:8080
+```
+
+Press Enter at each `press enter to continue`. It passes if it ends without
+`FATAL ERROR ON LAST TEST` and `echo $?` shows 0. The last test sends 20 bodies of
+100 MB at once: webserv used about 4 GB of memory.
+
 ## Not covered: hostnames
 
 The sheet also asks for several servers with different hostnames

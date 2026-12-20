@@ -1,6 +1,7 @@
 #ifndef ROUTER_HPP
 #define ROUTER_HPP
 
+#include <cstddef>
 #include <string>
 
 #include "ServerConfig.hpp"
@@ -18,6 +19,10 @@ const LocationConfig* matchLocation(const std::string& path, const ServerConfig&
 
 // The root for a location: its own, or the server's if it has none.
 std::string rootFor(const LocationConfig& loc, const ServerConfig& server);
+
+// The biggest body accepted for path: its location's client_max_body_size, or the
+// server's if it has none.
+std::size_t maxBodySizeFor(const std::string& path, const ServerConfig& server);
 
 // The file on disk for this path: if the location has its own root, its prefix is
 // replaced by that root; if not, the whole path goes after the server's root.

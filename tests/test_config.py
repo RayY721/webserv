@@ -280,6 +280,12 @@ def test_duplicates_are_tracked_per_location():
     assert "root x" in lines and "root y" in lines
 
 
+def test_body_size_in_a_location():
+    lines = locations_of("location /a {\n    client_max_body_size 2k;\n}\nlocation /b { }\n")
+    sizes = [line for line in lines if line.startswith("client_max_body_size")]
+    assert sizes == ["client_max_body_size 2048"]    # only /a has its own
+
+
 def location_error(body, line):
     return assert_config_error(f"server {{\n    listen 80;\n{body}}}", line)
 
@@ -304,19 +310,21 @@ def test_bad_location_directives_are_rejected():
                       "return 200 /x;", "return 304 /x;", "return 301;",
                       "autoindex yes;", "autoindex;",
                       "cgi py /usr/bin/python3;", "cgi . /usr/bin/python3;",
-                      "cgi .py;", "upload_store a b;", "lisen 80;"]:
+                      "cgi .py;", "upload_store a b;", "lisen 80;",
+                      "client_max_body_size 0;", "client_max_body_size;"]:
         location_error(f"location / {{\n    {directive}\n}}\n", 4)
 
 
 def test_server_directives_are_rejected_in_a_location():
-    for directive in ["listen 81;", "error_page 404 a;", "client_max_body_size 5;"]:
+    for directive in ["listen 81;", "error_page 404 a;"]:
         stderr = location_error(f"location / {{\n    {directive}\n}}\n", 4)
         assert "not allowed" in stderr
 
 
 def test_duplicates_in_a_location_are_rejected():
     for first, second in [("root a;", "root b;"), ("methods GET;", "methods POST;"),
-                          ("cgi .py /a;", "cgi .py /b;"), ("autoindex on;", "autoindex off;")]:
+                          ("cgi .py /a;", "cgi .py /b;"), ("autoindex on;", "autoindex off;"),
+                          ("client_max_body_size 5;", "client_max_body_size 6;")]:
         location_error(f"location / {{\n    {first}\n    {second}\n}}\n", 5)
 
 def test_more_redirect_codes_are_rejected():

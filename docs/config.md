@@ -46,7 +46,7 @@ The table is a quick reference; the detailed rules and remaining decisions are r
 | `root` | `server` or `location`: `root <directory>;` | Directory from which static URL paths are resolved. A location value overrides the server value. | Server: `.` (the folder webserv is started from). Location: inherit server root. | `root www/site-a;` |
 | `index` | `server` or `location`: `index <filename>;` | File to try when the mapped URL is a directory. | Server: `index.html`. Location: inherit server index. | `index index.html;` |
 | `error_page` | `server`: `error_page <status> <file>;` | Custom response file for that HTTP error status; otherwise use a built-in page. May repeat for different statuses. | Unset: use the built-in error page for that status. | `error_page 404 www/errors/404.html;` |
-| `client_max_body_size` | `server`: `client_max_body_size <size>;` | Reject a request body larger than this many bytes. `<size>` is a byte count, optionally followed by `k`/`K` (×1024) or `m`/`M` (×1048576), as in NGINX. | 1048576 bytes (1 MiB) per server. | `client_max_body_size 1048576;` |
+| `client_max_body_size` | `server` or `location`: `client_max_body_size <size>;` | Reject a request body larger than this many bytes. `<size>` is a byte count, optionally followed by `k`/`K` (×1024) or `m`/`M` (×1048576), as in NGINX. | Server: 1048576 bytes (1 MiB). Location: inherit the server's value. | `client_max_body_size 1048576;` |
 | `methods` | `location`: `methods <method>...;` | Allow the listed methods on this route. Only uppercase `GET`, `POST`, `DELETE` are valid; anything else is a config error. At minimum, the project must support GET, POST and DELETE somewhere. | `GET` only. | `methods GET POST DELETE;` |
 | `autoindex` | `location`: `autoindex on\|off;` | Enable or disable a directory listing when no index file applies. | `off`. | `autoindex off;` |
 | `return` | `location`: `return <3xx-status> <target>;` | Redirect requests matching this route. | Unset: no redirect. | `return 301 /new;` |
@@ -109,10 +109,10 @@ written. They describe intended behavior, not tested implementation.
   `root`: `/images/a.png` with `root ../www/img` maps to `../www/img/a.png`.
   Joining must produce exactly one separator. This `root` behavior resembles
   NGINX `alias` rather than NGINX `root`.
-- Only `root` and `index` may appear at both server and location levels;
-  a location value overrides the inherited server value. `listen`,
-  `error_page`, and `client_max_body_size` are server-only. `methods`,
-  `autoindex`, `return`, `upload_store`, and `cgi` are location-only.
+- Only `root`, `index` and `client_max_body_size` may appear at both server and
+  location levels; a location value overrides the inherited server value, so it
+  can be smaller or bigger. `listen` and `error_page` are server-only.
+  `methods`, `autoindex`, `return`, `upload_store`, and `cgi` are location-only.
 - Absent `methods` means GET only; absent `autoindex` means off. A disallowed
   method gets 405 with an `Allow` header listing permitted methods.
 - `return` takes precedence over file serving, uploads, and CGI. Supported
@@ -192,7 +192,7 @@ written. They describe intended behavior, not tested implementation.
   evaluator's `10M` works. Reject zero, signs, other suffixes (`g`, `MB`),
   and overflow, including overflow caused by the suffix. Default
   `client_max_body_size` to 1 MiB (1,048,576 bytes) per server, as in the
-  C2 header. B returns 413 for an oversized request.
+  C2 header; a location may override it. B returns 413 for an oversized request.
 - **Decided:** Parse the whole file before opening listeners. Reject unknown
   or misplaced directives, wrong argument counts, malformed values, unmatched
   braces, duplicate single-value directives, and duplicate keyed entries.
@@ -332,10 +332,10 @@ The original questions are kept below for reference; each is answered in
 6. Do `root` and `index` inherit from `server` into a `location`? Which
    directives may be set at both levels, and how does an override work?
 
-   **Decided (B and C):** Only `root` and `index` may appear in both `server` and
-   `location`. A value set in a `location` overrides the server's, and if it
-   is absent the location uses the server's value. `listen`, `error_page` and
-   `client_max_body_size` are server-only. `methods`, `autoindex`, `return`,
+   **Decided (B and C):** Only `root`, `index` and `client_max_body_size` may
+   appear in both `server` and `location`. A value set in a `location` overrides
+   the server's, and if it is absent the location uses the server's value.
+   `listen` and `error_page` are server-only. `methods`, `autoindex`, `return`,
    `upload_store` and `cgi` are location-only. Putting any directive at the
    wrong level is a config error.
 7. What are the default accepted methods and default `autoindex` value?

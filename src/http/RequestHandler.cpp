@@ -261,7 +261,7 @@ int bodyHeadersStatus(const Request& req, const ServerConfig& server)
 	}
 	// Safe: the parser only lets through 1 to 19 digits, up to 9223372036854775807
 	// (isContentLength), so stoull can't throw here.
-	if (hasLength && std::stoull(req.headers.at("content-length")) > server.client_max_body_size)
+	if (hasLength && std::stoull(req.headers.at("content-length")) > maxBodySizeFor(req.path, server))
 		return 413;
 	return 0;
 }

@@ -59,6 +59,14 @@ std::string rootFor(const LocationConfig& loc, const ServerConfig& server)
 	return ".";
 }
 
+std::size_t maxBodySizeFor(const std::string& path, const ServerConfig& server)
+{
+	const LocationConfig* loc = matchLocation(path, server);
+	if (loc != nullptr && loc->client_max_body_size != 0)
+		return loc->client_max_body_size;
+	return server.client_max_body_size;
+}
+
 // The file on disk for this path.
 // - The location has its own root: its prefix is replaced by that root, as in
 //   the subject. location /recipes { root /home/lucho/recipes; }:

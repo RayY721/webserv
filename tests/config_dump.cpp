@@ -82,6 +82,8 @@ static void dumpLocation(const LocationConfig &location)
 				  << location.return_target << '\n';
 	if (!location.upload_store.empty())
 		std::cout << "upload_store " << location.upload_store << '\n';
+	if (location.client_max_body_size != 0)
+		std::cout << "client_max_body_size " << location.client_max_body_size << '\n';
 	std::map<std::string, std::string>::const_iterator cgi;
 	for (cgi = location.cgi.begin(); cgi != location.cgi.end(); ++cgi)
 		std::cout << "cgi " << cgi->first << ' ' << cgi->second << '\n';
